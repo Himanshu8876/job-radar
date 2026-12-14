@@ -1,6 +1,7 @@
 import { JobCollectionResult, JobCollector } from "../jobCollector";
 import { NormalizedJob } from "../types";
 import { extractExperience } from "../experienceUtils";
+import { retryHttpRequest } from "../../utils/retry";
 
 interface GreenhouseJob {
     id: number;
@@ -31,6 +32,16 @@ interface GreenhouseResponse {
     meta: {
         total: number;
     };
+}
+
+export class GreenhouseApiError extends Error {
+    constructor(
+        public readonly status: number,
+        statusText: string
+    ) {
+        super(`Greenhouse API failed: ${status} ${statusText}`);
+        this.name = "GreenhouseApiError";
+    }
 }
 
 function extractCountry(location?: string): string | undefined {
@@ -176,18 +187,21 @@ class GreenhouseCollector implements JobCollector {
 
         console.log(`Fetching jobs from: ${url}`);
 
-        const response = await fetch(url);
+        const { response, data } = await retryHttpRequest<GreenhouseResponse>(
+            "Greenhouse jobs request",
+            () => fetch(url),
+            async (response) =>
+                await response.json() as GreenhouseResponse
+        );
 
         if (!response.ok) {
-            throw new Error(
-                `Greenhouse API failed: ${response.status} ${response.statusText}`
+            throw new GreenhouseApiError(
+                response.status,
+                response.statusText
             );
         }
 
-        const data =
-            (await response.json()) as GreenhouseResponse;
-
-        if (!Array.isArray(data.jobs)) {
+        if (!data || !Array.isArray(data.jobs)) {
             throw new Error(
                 "Greenhouse API returned an invalid jobs list"
             );

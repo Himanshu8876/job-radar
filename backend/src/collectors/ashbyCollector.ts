@@ -1,6 +1,7 @@
 import { NormalizedJob } from "../collectors/types";
 import { JobCollectionResult, JobCollector } from "../collectors/jobCollector";
 import { extractExperience } from "../collectors/experienceUtils";
+import { retryHttpRequest } from "../utils/retry";
 
 interface AshbyJob {
     id: string;
@@ -38,8 +39,12 @@ export default class AshbyCollector
             `Fetching jobs from: ${url}`
         );
 
-        const response =
-            await fetch(url);
+        const { response, data } = await retryHttpRequest<AshbyResponse>(
+            "Ashby jobs request",
+            () => fetch(url),
+            async (response) =>
+                await response.json() as AshbyResponse
+        );
 
         if (!response.ok) {
             throw new Error(
@@ -48,10 +53,7 @@ export default class AshbyCollector
             );
         }
 
-        const data =
-            (await response.json()) as AshbyResponse;
-
-        if (!Array.isArray(data.jobs)) {
+        if (!data || !Array.isArray(data.jobs)) {
             throw new Error(
                 "Ashby API returned an invalid jobs list"
             );

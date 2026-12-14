@@ -1,6 +1,8 @@
 import pool from "../config/db";
 import { createCollector } from "./collectorFactory";
 import { runCollector } from "./collectorRunner";
+import { GreenhouseApiError } from "./greenhouse/greenhouseCollector";
+import { retryDatabaseOperation } from "../utils/retry";
 
 interface Company {
     id: number;
@@ -22,7 +24,8 @@ interface ProcessCompanyResult {
 }
 
 async function processCompany(
-    company: Company
+    company: Company,
+    greenhouse404Companies?: Set<string>
 ): Promise<ProcessCompanyResult> {
 
     console.log(
@@ -68,6 +71,14 @@ async function processCompany(
             };
         }
 
+        if (
+            company.ats_type.toLowerCase() === "greenhouse" &&
+            error instanceof GreenhouseApiError &&
+            error.status === 404
+        ) {
+            greenhouse404Companies?.add(company.name);
+        }
+
         console.error(
             `Failed collector for: ${company.name}`,
             error
@@ -77,6 +88,28 @@ async function processCompany(
             status: "failed"
         };
     }
+}
+
+function logPoolMetrics(label: string): void {
+    console.log(
+        `[DB POOL] ${label}: total=${pool.totalCount}, ` +
+        `idle=${pool.idleCount}, waiting=${pool.waitingCount}`
+    );
+}
+
+function logGreenhouse404Report(companies: Set<string>): void {
+    console.log("\n========== GREENHOUSE 404 REPORT ==========");
+    console.log(`Total companies with 404: ${companies.size}`);
+
+    if (companies.size === 0) {
+        console.log("No companies returned a Greenhouse 404.");
+    } else {
+        [...companies].forEach((companyName, index) => {
+            console.log(`${index + 1}. ${companyName}`);
+        });
+    }
+
+    console.log("===========================================");
 }
 
 
@@ -94,15 +127,19 @@ export async function runAllCollectors() {
         updatedJobs: 0,
         closedJobs: 0
     };
+    const greenhouse404Companies = new Set<string>();
 
-    const result = await pool.query<Company>(
-        `SELECT
+    const result = await retryDatabaseOperation(
+        "Load active companies",
+        () => pool.query<Company>(
+            `SELECT
             id,
             name,
             ats_type,
             ats_identifier
          FROM companies
          WHERE is_active = TRUE`
+        )
     );
 
     const companies = result.rows;
@@ -134,12 +171,15 @@ export async function runAllCollectors() {
             )} of ${companies.length}`
         );
 
+        const batchNumber = Math.floor(i / concurrency) + 1;
+        logPoolMetrics(`Before batch ${batchNumber}`);
         const batchResults =
             await Promise.all(
                 batch.map((company) =>
-                    processCompany(company)
+                    processCompany(company, greenhouse404Companies)
                 )
             );
+        logPoolMetrics(`After batch ${batchNumber}`);
 
         for (
             const companyResult of batchResults
@@ -184,6 +224,8 @@ export async function runAllCollectors() {
             }
         }
     }
+
+    logGreenhouse404Report(greenhouse404Companies);
 
     console.log(
         "\n========== COLLECTION SUMMARY =========="
@@ -235,8 +277,10 @@ export async function runCompanyCollector(
     companyId: number
 ) {
 
-    const result = await pool.query<Company>(
-        `SELECT
+    const result = await retryDatabaseOperation(
+        `Load active company ${companyId}`,
+        () => pool.query<Company>(
+            `SELECT
             id,
             name,
             ats_type,
@@ -244,7 +288,8 @@ export async function runCompanyCollector(
          FROM companies
          WHERE id = $1
          AND is_active = TRUE`,
-        [companyId]
+            [companyId]
+        )
     );
 
     if (result.rows.length === 0) {

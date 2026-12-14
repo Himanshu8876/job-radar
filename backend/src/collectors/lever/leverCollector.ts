@@ -1,6 +1,7 @@
 import { NormalizedJob } from "../types";
 import { JobCollectionResult, JobCollector } from "../jobCollector";
 import { extractExperience } from "../experienceUtils";
+import { retryHttpRequest } from "../../utils/retry";
 
 const LEVER_PAGE_SIZE = 100;
 const DEFAULT_LEVER_REQUEST_TIMEOUT_MS = 30_000;
@@ -154,58 +155,48 @@ export default class LeverCollector
             );
 
             let data: unknown;
-            const requestController = new AbortController();
-            let rejectTimeout!: (error: Error) => void;
-            const timeoutPromise = new Promise<never>((_, reject) => {
-                rejectTimeout = reject;
-            });
-            const timeoutId = setTimeout(() => {
-                requestController.abort();
-                const timeoutError = new Error(
-                    `Lever request timed out after ${LEVER_REQUEST_TIMEOUT_MS}ms`
-                );
-                timeoutError.name = "LeverRequestTimeoutError";
-                rejectTimeout(timeoutError);
-            }, LEVER_REQUEST_TIMEOUT_MS);
-            const abortRequest = () => {
-                requestController.abort();
-                const timeoutError = new Error(
-                    `Lever company timed out after ${LEVER_COMPANY_TIMEOUT_MS}ms`
-                );
-                timeoutError.name = "LeverCompanyTimeoutError";
-                rejectTimeout(timeoutError);
-            };
-            companyController.signal.addEventListener(
-                "abort",
-                abortRequest,
-                { once: true }
-            );
-            if (companyController.signal.aborted) {
-                abortRequest();
-            }
-
             try {
-                const requestPromise = (async () => {
-                    const response = await fetch(pageUrl, {
-                        signal: requestController.signal,
-                    });
-                    if (!response.ok) {
-                        return {
-                            status: response.status,
-                            statusText: response.statusText,
-                            data: undefined,
+                const requestResult = await retryHttpRequest<unknown>(
+                    `Lever page ${pageNumber} request`,
+                    () => {
+                        const requestController = new AbortController();
+                        const timeoutError = new Error(
+                            `Lever request timed out after ${LEVER_REQUEST_TIMEOUT_MS}ms`
+                        );
+                        timeoutError.name = "LeverRequestTimeoutError";
+                        const timeoutId = setTimeout(
+                            () => requestController.abort(timeoutError),
+                            LEVER_REQUEST_TIMEOUT_MS
+                        );
+                        const abortRequest = () => {
+                            const companyTimeoutError = new Error(
+                                `Lever company timed out after ${LEVER_COMPANY_TIMEOUT_MS}ms`
+                            );
+                            companyTimeoutError.name = "LeverCompanyTimeoutError";
+                            requestController.abort(companyTimeoutError);
                         };
-                    }
-                    return {
-                        status: response.status,
-                        statusText: response.statusText,
-                        data: await response.json(),
-                    };
-                })();
-                const response = await Promise.race([
-                    requestPromise,
-                    timeoutPromise,
-                ]);
+                        companyController.signal.addEventListener(
+                            "abort",
+                            abortRequest,
+                            { once: true }
+                        );
+                        if (companyController.signal.aborted) {
+                            abortRequest();
+                        }
+
+                        return fetch(pageUrl, {
+                            signal: requestController.signal,
+                        }).finally(() => {
+                            clearTimeout(timeoutId);
+                            companyController.signal.removeEventListener(
+                                "abort",
+                                abortRequest
+                            );
+                        });
+                    },
+                    async (response) => await response.json()
+                );
+                const response = requestResult.response;
 
                 if (response.status === 404) {
                     console.error(
@@ -214,27 +205,14 @@ export default class LeverCollector
                     return { jobs, isComplete: false };
                 }
 
-                if (response.status < 200 || response.status >= 300) {
-                    const errorMessage =
+                if (!response.ok) {
+                    throw new Error(
                         `Lever API request failed: ` +
-                        `${response.status} ${response.statusText}`;
-
-                    if (
-                        response.status === 429 ||
-                        response.status >= 500 ||
-                        response.status === 408 ||
-                        response.status === 425
-                    ) {
-                        console.warn(
-                            `${errorMessage}. Retrying transient Lever error for ${this.companySlug}.`
-                        );
-                        return { jobs, isComplete: false };
-                    }
-
-                    throw new Error(errorMessage);
+                        `${response.status} ${response.statusText}`
+                    );
                 }
 
-                data = response.data;
+                data = requestResult.data;
             } catch (error) {
                 if (
                     error instanceof Error &&
@@ -256,35 +234,11 @@ export default class LeverCollector
                     return { jobs: [], isComplete: false };
                 }
 
-                const message = error instanceof Error ? error.message : String(error);
-                const isTransientError =
-                    message.includes("ECONNRESET") ||
-                    message.includes("ETIMEDOUT") ||
-                    message.includes("ENOTFOUND") ||
-                    message.includes("429") ||
-                    message.includes("5") ||
-                    message.includes("network") ||
-                    message.includes("fetch") ||
-                    message.includes("Failed to fetch");
-
-                if (isTransientError) {
-                    console.error(
-                        `Lever collection stopped before the snapshot was complete due to a transient error: ${message}`
-                    );
-                    return { jobs, isComplete: false };
-                }
-
                 console.error(
                     "Lever collection stopped before the snapshot was complete:",
                     error
                 );
                 return { jobs, isComplete: false };
-            } finally {
-                clearTimeout(timeoutId);
-                companyController.signal.removeEventListener(
-                    "abort",
-                    abortRequest
-                );
             }
 
             if (!Array.isArray(data)) {

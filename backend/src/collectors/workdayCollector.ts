@@ -2,6 +2,10 @@
 import { JobCollector, JobCollectionResult } from "./jobCollector";
 import { NormalizedJob } from "./types";
 import { extractExperience } from "./experienceUtils";
+import {
+    HttpRetryResult,
+    retryHttpRequest,
+} from "../utils/retry";
 
 interface WorkdayJobPosting {
     externalPath: string;
@@ -78,23 +82,28 @@ export default class WorkdayCollector implements JobCollector {
         while (true) {
            
 
-            let response: Response;
+            let requestResult: HttpRetryResult<WorkdayJobsResponse>;
 
             try {
-                response = await fetch(`${baseUrl}/jobs`, {
-                    method: "POST",
-                    headers: {
-                        Accept: "application/json",
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({
-                        appliedFacets: {},
-                        limit,
-                        offset,
-                        searchText: "",
+                requestResult = await retryHttpRequest<WorkdayJobsResponse>(
+                    `Workday listing request at offset ${offset}`,
+                    () => fetch(`${baseUrl}/jobs`, {
+                        method: "POST",
+                        headers: {
+                            Accept: "application/json",
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({
+                            appliedFacets: {},
+                            limit,
+                            offset,
+                            searchText: "",
+                        }),
+                        signal: AbortSignal.timeout(15000),
                     }),
-                    signal: AbortSignal.timeout(15000),
-                });
+                    async (response) =>
+                        await response.json() as WorkdayJobsResponse
+                );
             } catch (error) {
                 isComplete = false;
                 console.warn(
@@ -103,6 +112,8 @@ export default class WorkdayCollector implements JobCollector {
                 );
                 break;
             }
+
+            const { response, data } = requestResult;
 
             if (!response.ok) {
                 isComplete = false;
@@ -122,17 +133,7 @@ export default class WorkdayCollector implements JobCollector {
                 break;
             }
 
-            let data: WorkdayJobsResponse;
-
-            try {
-                data = (await response.json()) as WorkdayJobsResponse;
-            } catch (error) {
-                isComplete = false;
-                console.warn("[Workday] Invalid listing response:", error);
-                break;
-            }
-
-            if (!Array.isArray(data.jobPostings)) {
+            if (!data || !Array.isArray(data.jobPostings)) {
                 isComplete = false;
                 console.warn(
                     "[Workday] Missing jobPostings in response"
@@ -181,12 +182,12 @@ export default class WorkdayCollector implements JobCollector {
         }))
     );
 }
-    const indiaJobs = newItems.filter((posting) =>
-    /\/job\/[^/]*india(?:\/|$)/i.test(
-        posting.externalPath
-    ) ||
-    /\bindia\b/i.test(
-        posting.locationsText ?? ""
+    const INDIA_LOCATION_PATTERN =
+    /\b(india|bangalore|bengaluru|chennai|hyderabad|pune|mumbai|gurgaon|gurugram|noida|new delhi|delhi|kolkata|ahmedabad|coimbatore|jaipur|kochi|mysore|mysuru|vadodara|thiruvananthapuram|indore)\b/i;
+
+const indiaJobs = newItems.filter((posting) =>
+    INDIA_LOCATION_PATTERN.test(
+        `${posting.externalPath} ${posting.locationsText ?? ""}`
     )
 );
 
@@ -242,17 +243,22 @@ export default class WorkdayCollector implements JobCollector {
         // Fetch details for each unique India posting.
         for (const posting of postings) {
 
-            let detailResponse: Response;
+            let detailResult: HttpRetryResult<WorkdayJobDetail>;
 
             try {
-                detailResponse = await fetch(
-                    `${baseUrl}${posting.externalPath}`,
-                    {
-                        headers: {
-                            Accept: "application/json",
-                        },
-                        signal: AbortSignal.timeout(15000),
-                    }
+                detailResult = await retryHttpRequest<WorkdayJobDetail>(
+                    "Workday job detail request",
+                    () => fetch(
+                        `${baseUrl}${posting.externalPath}`,
+                        {
+                            headers: {
+                                Accept: "application/json",
+                            },
+                            signal: AbortSignal.timeout(15000),
+                        }
+                    ),
+                    async (response) =>
+                        await response.json() as WorkdayJobDetail
                 );
             } catch (error) {
                 isComplete = false;
@@ -263,6 +269,9 @@ export default class WorkdayCollector implements JobCollector {
                 continue;
             }
 
+            const { response: detailResponse, data: detail } =
+                detailResult;
+
             if (!detailResponse.ok) {
                 isComplete = false;
                 console.warn(
@@ -272,21 +281,7 @@ export default class WorkdayCollector implements JobCollector {
                 continue;
             }
 
-            let detail: WorkdayJobDetail;
-
-            try {
-                detail =
-                    (await detailResponse.json()) as WorkdayJobDetail;
-            } catch (error) {
-                isComplete = false;
-                console.warn(
-                    `[Workday] Invalid detail response for ${posting.externalPath}:`,
-                    error
-                );
-                continue;
-            }
-
-            const info = detail.jobPostingInfo;
+            const info = detail?.jobPostingInfo;
 
             if (!info?.id || !info.title) {
                 isComplete = false;
