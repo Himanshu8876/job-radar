@@ -6,6 +6,7 @@ import {
     getAllSkills,
     saveJobSkills,
 } from "./skillService";
+import { retryDatabaseOperation } from "../utils/retry";
 
 interface SaveJobResult {
     id: number;
@@ -198,7 +199,10 @@ export async function bulkSaveJobs(
         };
     }
 
-    const allSkills = await getAllSkills();
+    const allSkills = await retryDatabaseOperation(
+        "Load skills for bulk job save",
+        () => getAllSkills()
+    );
     const extractedSkills = await Promise.all(
         uniqueJobs.map(async (job) => ({
             job,
@@ -209,21 +213,24 @@ export async function bulkSaveJobs(
         }))
     );
 
-    const existingResult = await pool.query<{
-        source: string;
-        source_job_id: string;
-    }>(
-        `SELECT source, source_job_id
+    const existingResult = await retryDatabaseOperation(
+        "Load existing jobs before bulk save",
+        () => pool.query<{
+            source: string;
+            source_job_id: string;
+        }>(
+            `SELECT source, source_job_id
          FROM jobs
          WHERE (source, source_job_id) IN (
             SELECT incoming.source, incoming.source_job_id
             FROM UNNEST($1::text[], $2::text[])
                 AS incoming(source, source_job_id)
          )`,
-        [
-            uniqueJobs.map((job) => job.source),
-            uniqueJobs.map((job) => job.sourceJobId),
-        ]
+            [
+                uniqueJobs.map((job) => job.source),
+                uniqueJobs.map((job) => job.sourceJobId),
+            ]
+        )
     );
     const existingKeys = new Set(
         existingResult.rows.map((row) =>
@@ -243,40 +250,43 @@ export async function bulkSaveJobs(
             offset,
             offset + BULK_JOB_CHUNK_SIZE
         );
-        const client = await pool.connect();
-        let releaseError: Error | undefined;
+        const chunkResult = await retryDatabaseOperation(
+            `Save jobs chunk ${Math.floor(offset / BULK_JOB_CHUNK_SIZE) + 1}`,
+            async () => {
+                const client = await pool.connect();
+                let releaseError: Error | undefined;
 
-        try {
-            await client.query("BEGIN");
+                try {
+                    await client.query("BEGIN");
 
-            const values: unknown[] = [];
-            const valueRows = chunk.map(({ job }, index) => {
-                const parameterIndex = index * 14;
-                values.push(
-                    companyId,
-                    job.source,
-                    job.sourceJobId,
-                    job.title,
-                    job.description,
-                    job.location ?? null,
-                    job.country ?? null,
-                    job.employmentType ?? null,
-                    job.workplaceType ?? null,
-                    job.experienceMin ?? null,
-                    job.experienceMax ?? null,
-                    job.postedAt ?? null,
-                    job.updatedAt ?? null,
-                    job.applicationUrl
-                );
-                return `(${Array.from(
-                    { length: 14 },
-                    (_, valueIndex) =>
-                        `$${parameterIndex + valueIndex + 1}`
-                ).join(", ")}, CURRENT_TIMESTAMP, NULL)`;
-            });
+                    const values: unknown[] = [];
+                    const valueRows = chunk.map(({ job }, index) => {
+                        const parameterIndex = index * 14;
+                        values.push(
+                            companyId,
+                            job.source,
+                            job.sourceJobId,
+                            job.title,
+                            job.description,
+                            job.location ?? null,
+                            job.country ?? null,
+                            job.employmentType ?? null,
+                            job.workplaceType ?? null,
+                            job.experienceMin ?? null,
+                            job.experienceMax ?? null,
+                            job.postedAt ?? null,
+                            job.updatedAt ?? null,
+                            job.applicationUrl
+                        );
+                        return `(${Array.from(
+                            { length: 14 },
+                            (_, valueIndex) =>
+                                `$${parameterIndex + valueIndex + 1}`
+                        ).join(", ")}, CURRENT_TIMESTAMP, NULL)`;
+                    });
 
-            const upsertResult = await client.query(
-                `INSERT INTO jobs (
+                    const upsertResult = await client.query(
+                        `INSERT INTO jobs (
                     company_id,
                     source,
                     source_job_id,
@@ -312,53 +322,59 @@ export async function bulkSaveJobs(
                     last_seen_at = CURRENT_TIMESTAMP,
                     closed_at = NULL
                 RETURNING id, source, source_job_id`,
-                values
-            );
+                        values
+                    );
 
-            const chunkNewJobs = chunk.filter(
-                ({ job }) =>
-                    !existingKeys.has(
-                        getJobKey(job.source, job.sourceJobId)
-                    )
-            ).length;
-            const chunkUpdatedJobs =
-                chunk.length - chunkNewJobs;
+                    const chunkNewJobs = chunk.filter(
+                        ({ job }) =>
+                            !existingKeys.has(
+                                getJobKey(job.source, job.sourceJobId)
+                            )
+                    ).length;
+                    const chunkUpdatedJobs =
+                        chunk.length - chunkNewJobs;
 
-            const skillsByJobKey = new Map(
-                chunk.map(({ job, skills }) => [
-                    getJobKey(job.source, job.sourceJobId),
-                    skills,
-                ])
-            );
-            await bulkSaveJobSkills(
-                client,
-                upsertResult.rows.map((row) => ({
-                    jobId: row.id,
-                    skills: skillsByJobKey.get(
-                        getJobKey(row.source, row.source_job_id)
-                    )!,
-                }))
-            );
+                    const skillsByJobKey = new Map(
+                        chunk.map(({ job, skills }) => [
+                            getJobKey(job.source, job.sourceJobId),
+                            skills,
+                        ])
+                    );
+                    await bulkSaveJobSkills(
+                        client,
+                        upsertResult.rows.map((row) => ({
+                            jobId: row.id,
+                            skills: skillsByJobKey.get(
+                                getJobKey(row.source, row.source_job_id)
+                            )!,
+                        }))
+                    );
 
-            await client.query("COMMIT");
-            newJobs += chunkNewJobs;
-            updatedJobs += chunkUpdatedJobs;
-        } catch (error) {
-            try {
-                await client.query("ROLLBACK");
-            } catch (rollbackError) {
-                console.error(
-                    "Failed to roll back bulk job save transaction.",
-                    rollbackError
-                );
-                releaseError = rollbackError instanceof Error
-                    ? rollbackError
-                    : new Error(String(rollbackError));
+                    await client.query("COMMIT");
+                    return {
+                        newJobs: chunkNewJobs,
+                        updatedJobs: chunkUpdatedJobs,
+                    };
+                } catch (error) {
+                    try {
+                        await client.query("ROLLBACK");
+                    } catch (rollbackError) {
+                        console.error(
+                            "Failed to roll back bulk job save transaction.",
+                            rollbackError
+                        );
+                        releaseError = rollbackError instanceof Error
+                            ? rollbackError
+                            : new Error(String(rollbackError));
+                    }
+                    throw error;
+                } finally {
+                    client.release(releaseError);
+                }
             }
-            throw error;
-        } finally {
-            client.release(releaseError);
-        }
+        );
+        newJobs += chunkResult.newJobs;
+        updatedJobs += chunkResult.updatedJobs;
     }
 
     return {
@@ -378,26 +394,31 @@ export async function markMissingJobsAsClosed(
     collectionStartedAt: Date
 ): Promise<number> {
 
-    const closureCandidates = await pool.query(
-        `SELECT
+    const closureCandidates = await retryDatabaseOperation(
+        `Count closure candidates for company ${companyId}`,
+        () => pool.query(
+            `SELECT
             COUNT(*) AS candidate_count,
             ($2::timestamptz AT TIME ZONE 'UTC') AS cutoff
          FROM jobs
          WHERE company_id = $1
          AND last_seen_at < ($2::timestamptz AT TIME ZONE 'UTC')
          AND closed_at IS NULL`,
-        [
-            companyId,
-            collectionStartedAt,
-        ]
+            [
+                companyId,
+                collectionStartedAt,
+            ]
+        )
     );
 
     console.log(
         `[JOB CLOSURE DEBUG]\ncompanyId: ${companyId}\ncollectionStartedAt received: ${collectionStartedAt.toISOString()}\ncandidate jobs for closure: ${closureCandidates.rows[0].candidate_count}\ncutoff selected: ${new Date(closureCandidates.rows[0].cutoff).toISOString()}`
     );
 
-    const jobTimestampStats = await pool.query(
-        `SELECT
+    const jobTimestampStats = await retryDatabaseOperation(
+        `Load job timestamps for company ${companyId}`,
+        () => pool.query(
+            `SELECT
             COUNT(*) AS total,
             MIN(last_seen_at) AS min_last_seen,
             MAX(last_seen_at) AS max_last_seen,
@@ -405,25 +426,32 @@ export async function markMissingJobsAsClosed(
             MAX(closed_at) AS max_closed_at
          FROM jobs
          WHERE company_id = $1`,
-        [companyId]
+            [companyId]
+        )
     );
 
-    const preUpdateCandidateCount = await pool.query(
-        `SELECT COUNT(*) AS candidate_count
+    const preUpdateCandidateCount = await retryDatabaseOperation(
+        `Recount closure candidates for company ${companyId}`,
+        () => pool.query(
+            `SELECT COUNT(*) AS candidate_count
          FROM jobs
          WHERE company_id = $1
          AND last_seen_at < ($2::timestamptz AT TIME ZONE 'UTC')
          AND closed_at IS NULL`,
-        [
-            companyId,
-            collectionStartedAt,
-        ]
+            [
+                companyId,
+                collectionStartedAt,
+            ]
+        )
     );
 
-    const databaseClocks = await pool.query(
-        `SELECT
+    const databaseClocks = await retryDatabaseOperation(
+        "Read database clocks for job closure",
+        () => pool.query(
+            `SELECT
             CURRENT_TIMESTAMP AS current_timestamp,
             clock_timestamp() AS clock_timestamp`
+        )
     );
 
     console.log(
@@ -434,24 +462,29 @@ export async function markMissingJobsAsClosed(
         `[JOB CLOSURE DEBUG]\ncompanyId: ${companyId}\nlast_seen_at stats: ${JSON.stringify(jobTimestampStats.rows[0])}\npre-UPDATE candidate count: ${preUpdateCandidateCount.rows[0].candidate_count}`
     );
 
-    const result = await pool.query(
-        `UPDATE jobs
+    const result = await retryDatabaseOperation(
+        `Close missing jobs for company ${companyId}`,
+        () => pool.query(
+            `UPDATE jobs
          SET closed_at = CURRENT_TIMESTAMP
          WHERE company_id = $1
          AND last_seen_at < ($2::timestamptz AT TIME ZONE 'UTC')
          AND closed_at IS NULL`,
-        [
-            companyId,
-            collectionStartedAt,
-        ]
+            [
+                companyId,
+                collectionStartedAt,
+            ]
+        )
     );
 
     console.log(
         `[JOB CLOSURE DEBUG]\nUPDATE rowCount: ${result.rowCount}\nUPDATE command: ${result.command}`
     );
 
-    const postUpdateCounts = await pool.query(
-        `SELECT
+    const postUpdateCounts = await retryDatabaseOperation(
+        `Count remaining open jobs for company ${companyId}`,
+        () => pool.query(
+            `SELECT
             COUNT(*) FILTER (WHERE closed_at IS NULL) AS active_jobs,
             COUNT(*) FILTER (WHERE closed_at IS NOT NULL) AS closed_jobs,
             COUNT(*) FILTER (
@@ -460,10 +493,11 @@ export async function markMissingJobsAsClosed(
             ) AS remaining_candidates
          FROM jobs
          WHERE company_id = $1`,
-        [
-            companyId,
-            collectionStartedAt,
-        ]
+            [
+                companyId,
+                collectionStartedAt,
+            ]
+        )
     );
 
     console.log(

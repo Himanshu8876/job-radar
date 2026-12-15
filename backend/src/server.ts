@@ -284,7 +284,16 @@ app.post("/daily-run", async (req, res) => {
         });
     }
 });
-
+app.get('/api/health', (_req, res) => {
+  res.status(200).json({
+    success: true,
+    status: 'healthy',
+    service: 'job-radar-backend',
+    environment:  'development',
+    uptime: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
+});
 app.post("/collect/:companyId", async (req, res) => {
     try {
         const companyId = Number(req.params.companyId);
