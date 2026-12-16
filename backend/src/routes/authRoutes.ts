@@ -3,12 +3,78 @@ import bcrypt = require("bcrypt");
 import pool from "../config/db";
 import jwt = require("jsonwebtoken");
 import { authenticateToken, AuthRequest } from "../middleware/authMiddleware";
+import { sendEmail } from "../services/emailService";
 
 const router = Router();
+const frontendUrl = (
+    process.env.FRONTEND_URL || "https://jobraadar.netlify.app"
+).replace(/\/+$/, "");
+
+function escapeHtml(value: string): string {
+    const replacements: Record<string, string> = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "\"": "&quot;",
+        "'": "&#39;",
+    };
+
+    return value.replace(/[&<>"']/g, (character) => replacements[character]);
+}
+
+function createWelcomeEmailHtml(name: string): string {
+    const safeName = escapeHtml(name || "there");
+    const exploreJobsUrl = escapeHtml(`${frontendUrl}/jobs`);
+
+    return `<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Welcome to Job Radar!</title>
+</head>
+<body style="margin:0;background:#f4f6f8;font-family:Arial,sans-serif;color:#1f2937;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background:#f4f6f8;padding:32px 12px;">
+        <tr>
+            <td align="center">
+                <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;">
+                    <tr>
+                        <td style="padding:36px 32px 28px;">
+                            <p style="margin:0 0 18px;font-size:13px;font-weight:bold;letter-spacing:1px;color:#4f46e5;">JOB RADAR</p>
+                            <h1 style="margin:0 0 20px;font-size:28px;line-height:1.25;color:#111827;">Welcome to Job Radar!</h1>
+                            <p style="margin:0 0 12px;font-size:16px;line-height:1.6;color:#1f2937;">Hi ${safeName},</p>
+                            <p style="margin:0;font-size:16px;line-height:1.6;color:#4b5563;">Thanks for joining Job Radar! We're excited to help you find opportunities that fit your goals.</p>
+                            <h2 style="margin:28px 0 12px;font-size:17px;line-height:1.4;color:#111827;">Get started in three steps</h2>
+                            <ol style="margin:0;padding:0 0 0 22px;font-size:15px;line-height:1.8;color:#4b5563;">
+                                <li style="padding:0 0 6px 4px;">Complete your profile and job preferences.</li>
+                                <li style="padding:0 0 6px 4px;">Explore roles that match your goals.</li>
+                                <li style="padding:0 0 0 4px;">Save jobs and keep track of your applications.</li>
+                            </ol>
+                            <table role="presentation" cellspacing="0" cellpadding="0" style="margin:28px 0 0;">
+                                <tr>
+                                    <td align="center" bgcolor="#4f46e5" style="border-radius:8px;">
+                                        <a href="${exploreJobsUrl}" style="display:inline-block;padding:13px 22px;border:1px solid #4f46e5;border-radius:8px;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none;">Explore Jobs</a>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding:18px 32px;border-top:1px solid #e5e7eb;color:#6b7280;font-size:13px;line-height:1.5;">
+                            Team Job Radar
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>`;
+}
 
 router.post("/auth/signup", async (req: Request, res: Response) => {
     try {
-        const { email, password } = req.body;
+        const { email, password, name } = req.body;
 
         if (!email || !password) {
             return res.status(400).json({
@@ -43,6 +109,19 @@ router.post("/auth/signup", async (req: Request, res: Response) => {
              RETURNING id, email, created_at`,
             [normalizedEmail, passwordHash]
         );
+
+        const welcomeName = typeof name === "string"
+            ? name.trim().slice(0, 100)
+            : "";
+        try {
+            await sendEmail(
+                normalizedEmail,
+                "Welcome to Job Radar!",
+                createWelcomeEmailHtml(welcomeName)
+            );
+        } catch {
+            console.error("Welcome email failed after account creation.");
+        }
 
         return res.status(201).json({
             message: "User registered successfully",

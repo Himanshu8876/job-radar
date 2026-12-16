@@ -7,6 +7,8 @@
   "build": "tsc",
   "start": "node dist/server.js",
   "daily-run": "npm run build && node dist/scripts/dailyRun.js",
+  "test:gmail-email": "npm run build && node dist/scripts/testGmailEmail.js",
+  "setup:gmail-oauth": "npm run build && node dist/scripts/setupGmailOAuth.js",
   "debug:openai": "node dist/scripts/debugOpenAI.js",
   "sync-companies": "node dist/scripts/syncCompanies.js"
 },
@@ -23,6 +25,7 @@
     "dompurify": "^3.4.15",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "googleapis": "170.0.0",
     "he": "^1.2.0",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.4.0",
