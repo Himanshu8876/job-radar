@@ -11,6 +11,7 @@ import Applications from "./pages/Applications";
 import Profile from "./pages/Profile";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Signup from "./pages/Signup";
+import ResetPassword from "./pages/ResetPassword";
 import { MatchGenerationProvider } from "./context/MatchGenerationContext";
 
 function App() {
@@ -20,6 +21,7 @@ function App() {
         {/* Public pages - NO SIDEBAR */}
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
 
         {/* Authenticated application - SIDEBAR */}
         <Route element={<ProtectedRoute />}>
