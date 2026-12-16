@@ -32,35 +32,52 @@ function createWelcomeEmailHtml(name: string): string {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Welcome to Job Radar!</title>
+    <style type="text/css">
+        @media only screen and (max-width: 620px) {
+            .email-container { width: 100% !important; }
+            .email-content { padding: 30px 22px !important; }
+            .email-footer { padding: 18px 22px !important; }
+            .email-heading { font-size: 26px !important; }
+        }
+    </style>
 </head>
-<body style="margin:0;background:#f4f6f8;font-family:Arial,sans-serif;color:#1f2937;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background:#f4f6f8;padding:32px 12px;">
+<body style="margin:0;padding:0;background:#ffffff;color:#000000;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background:#ffffff;">
         <tr>
-            <td align="center">
-                <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;">
+            <td align="center" style="padding:32px 12px;">
+                <table role="presentation" class="email-container" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #e5e5e5;border-radius:8px;">
                     <tr>
-                        <td style="padding:36px 32px 28px;">
-                            <p style="margin:0 0 18px;font-size:13px;font-weight:bold;letter-spacing:1px;color:#4f46e5;">JOB RADAR</p>
-                            <h1 style="margin:0 0 20px;font-size:28px;line-height:1.25;color:#111827;">Welcome to Job Radar!</h1>
-                            <p style="margin:0 0 12px;font-size:16px;line-height:1.6;color:#1f2937;">Hi ${safeName},</p>
-                            <p style="margin:0;font-size:16px;line-height:1.6;color:#4b5563;">Thanks for joining Job Radar! We're excited to help you find opportunities that fit your goals.</p>
-                            <h2 style="margin:28px 0 12px;font-size:17px;line-height:1.4;color:#111827;">Get started in three steps</h2>
-                            <ol style="margin:0;padding:0 0 0 22px;font-size:15px;line-height:1.8;color:#4b5563;">
-                                <li style="padding:0 0 6px 4px;">Complete your profile and job preferences.</li>
-                                <li style="padding:0 0 6px 4px;">Explore roles that match your goals.</li>
-                                <li style="padding:0 0 0 4px;">Save jobs and keep track of your applications.</li>
-                            </ol>
-                            <table role="presentation" cellspacing="0" cellpadding="0" style="margin:28px 0 0;">
+                        <td class="email-content" style="padding:42px 44px 38px;">
+                            <p style="margin:0 0 22px;color:#000000;font-size:12px;font-weight:700;letter-spacing:1.8px;line-height:1.4;">JOB RADAR</p>
+                            <h1 class="email-heading" style="margin:0 0 24px;color:#000000;font-size:30px;font-weight:700;line-height:1.2;">Welcome to Job Radar!</h1>
+                            <p style="margin:0 0 12px;color:#000000;font-size:16px;font-weight:600;line-height:1.6;">Hi ${safeName},</p>
+                            <p style="margin:0;color:#000000;font-size:16px;line-height:1.7;">Thanks for joining Job Radar! We're excited to help you find opportunities that fit your goals.</p>
+                            <h2 style="margin:30px 0 14px;color:#000000;font-size:17px;font-weight:700;line-height:1.4;">Get started in three steps</h2>
+                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:collapse;">
                                 <tr>
-                                    <td align="center" bgcolor="#4f46e5" style="border-radius:8px;">
-                                        <a href="${exploreJobsUrl}" style="display:inline-block;padding:13px 22px;border:1px solid #4f46e5;border-radius:8px;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none;">Explore Jobs</a>
+                                    <td width="42" valign="top" style="width:42px;padding:13px 0;border-top:1px solid #e5e5e5;color:#000000;font-size:13px;font-weight:700;line-height:1.6;">01</td>
+                                    <td valign="top" style="padding:13px 0;border-top:1px solid #e5e5e5;color:#000000;font-size:15px;line-height:1.6;">Complete your profile and job preferences.</td>
+                                </tr>
+                                <tr>
+                                    <td width="42" valign="top" style="width:42px;padding:13px 0;border-top:1px solid #e5e5e5;color:#000000;font-size:13px;font-weight:700;line-height:1.6;">02</td>
+                                    <td valign="top" style="padding:13px 0;border-top:1px solid #e5e5e5;color:#000000;font-size:15px;line-height:1.6;">Explore roles that match your goals.</td>
+                                </tr>
+                                <tr>
+                                    <td width="42" valign="top" style="width:42px;padding:13px 0;border-top:1px solid #e5e5e5;color:#000000;font-size:13px;font-weight:700;line-height:1.6;">03</td>
+                                    <td valign="top" style="padding:13px 0;border-top:1px solid #e5e5e5;border-bottom:1px solid #e5e5e5;color:#000000;font-size:15px;line-height:1.6;">Save jobs and keep track of your applications.</td>
+                                </tr>
+                            </table>
+                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:30px 0 0;">
+                                <tr>
+                                    <td align="center" bgcolor="#000000" style="background:#000000;border-radius:6px;">
+                                        <a href="${exploreJobsUrl}" style="display:inline-block;padding:14px 24px;border:1px solid #000000;border-radius:6px;background:#000000;color:#ffffff;font-size:15px;font-weight:700;line-height:1.2;text-decoration:none;">Explore Jobs</a>
                                     </td>
                                 </tr>
                             </table>
                         </td>
                     </tr>
                     <tr>
-                        <td style="padding:18px 32px;border-top:1px solid #e5e7eb;color:#6b7280;font-size:13px;line-height:1.5;">
+                        <td class="email-footer" style="padding:18px 44px;border-top:1px solid #e5e5e5;color:#000000;font-size:13px;line-height:1.5;">
                             Team Job Radar
                         </td>
                     </tr>
