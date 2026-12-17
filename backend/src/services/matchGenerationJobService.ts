@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { PoolClient } from "pg";
 import pool from "../config/db";
 import { generateMatchesForUser } from "./matchingService";
+import { validateProfileCompleteness } from "./profileCompleteness";
 
 export type MatchGenerationJobStatus =
     | "queued"
@@ -24,7 +25,8 @@ export type MissingMatchProfileField =
     | "Preferred roles"
     | "Preferred locations"
     | "Skills"
-    | "Experience";
+    | "Experience"
+    | "Degree";
 
 interface ClaimedMatchGenerationJob {
     id: string;
@@ -59,7 +61,8 @@ export async function getMissingMatchProfileFields(
         `SELECT
             up.preferred_roles,
             up.preferred_locations,
-            up.experience_years IS NOT NULL AS has_experience,
+            up.experience_years,
+            up.degree,
             EXISTS (
                 SELECT 1
                 FROM user_profile_skills ups
@@ -75,27 +78,17 @@ export async function getMissingMatchProfileFields(
     }
 
     const profile = result.rows[0];
-    const missingFields: MissingMatchProfileField[] = [];
-    const hasNonEmptyValue = (value: string | null) =>
-        Boolean(value?.split(",").some((item) => item.trim().length > 0));
+    const validation = validateProfileCompleteness({
+        preferred_roles: profile.preferred_roles,
+        preferred_locations: profile.preferred_locations,
+        experience_years: profile.experience_years,
+        degree: profile.degree,
+        has_skills: Boolean(profile.has_skills),
+    });
 
-    if (!hasNonEmptyValue(profile.preferred_roles)) {
-        missingFields.push("Preferred roles");
-    }
-
-    if (!hasNonEmptyValue(profile.preferred_locations)) {
-        missingFields.push("Preferred locations");
-    }
-
-    if (!profile.has_experience) {
-        missingFields.push("Experience");
-    }
-
-    if (!profile.has_skills) {
-        missingFields.push("Skills");
-    }
-
-    return missingFields;
+    return validation.isComplete
+        ? []
+        : validation.missingFields as MissingMatchProfileField[];
 }
 
 export async function recoverStaleMatchGenerationJobs(): Promise<number> {
@@ -124,7 +117,10 @@ export async function createOrGetActiveMatchGenerationJob(
     userProfileId: number
 ): Promise<MatchGenerationJob | null> {
     const profileResult = await pool.query(
-        `SELECT id FROM user_profiles WHERE id = $1`,
+        `SELECT id
+         FROM user_profiles
+         WHERE id = $1
+           AND is_profile_complete = TRUE`,
         [userProfileId]
     );
 

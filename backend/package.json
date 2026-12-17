@@ -9,6 +9,8 @@
   "daily-run": "npm run build && node dist/scripts/dailyRun.js",
   "test:gmail-email": "npm run build && node dist/scripts/testGmailEmail.js",
   "test:location-score": "npm run build && node dist/services/testLocationScore.js",
+  "test:profile-completeness": "npm run build && node dist/services/testProfileCompleteness.js",
+  "test:cron-schedule": "npm run build && node dist/scheduler/testJobScheduler.js",
   "setup:gmail-oauth": "npm run build && node dist/scripts/setupGmailOAuth.js",
   "debug:openai": "node dist/scripts/debugOpenAI.js",
   "sync-companies": "node dist/scripts/syncCompanies.js"
