@@ -255,6 +255,7 @@ CREATE TABLE public.user_profiles (
     experience_years numeric(3,1) DEFAULT 0 NOT NULL,
     preferred_locations text,
     preferred_roles text,
+    is_profile_complete boolean DEFAULT false NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     resume_url text

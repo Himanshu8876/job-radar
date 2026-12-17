@@ -4,6 +4,15 @@ import {
     authenticateToken,
     AuthRequest,
 } from "../middleware/authMiddleware";
+import {
+    recalculateProfileCompleteness,
+    validateProfileCompleteness,
+} from "../services/profileCompleteness";
+import {
+    hasOwnField,
+    normalizeNullableNumber,
+    normalizeNullableText,
+} from "../services/profileUpdate";
 
 const router = express.Router();
 
@@ -27,6 +36,7 @@ router.get("/", async (req, res) => {
                 up.preferred_locations,
                 up.preferred_roles,
                 up.resume_url,
+                up.is_profile_complete,
                 s.name AS skill_name
             FROM user_profiles up
             LEFT JOIN user_profile_skills ups
@@ -54,6 +64,7 @@ router.get("/", async (req, res) => {
                     preferred_locations: row.preferred_locations,
                     preferred_roles: row.preferred_roles,
                     resume_url: row.resume_url,
+                    is_profile_complete: row.is_profile_complete,
                     skills: [],
                 });
             }
@@ -126,6 +137,7 @@ router.get(
                     up.preferred_locations,
                     up.preferred_roles,
                     up.resume_url,
+                    up.is_profile_complete,
                     s.name AS skill_name
                 FROM user_profiles up
                 LEFT JOIN user_profile_skills ups
@@ -156,6 +168,7 @@ router.get(
                 preferred_locations: firstRow.preferred_locations,
                 preferred_roles: firstRow.preferred_roles,
                 resume_url: firstRow.resume_url,
+                is_profile_complete: firstRow.is_profile_complete,
                 skills: result.rows
                     .map((row) => row.skill_name)
                     .filter((skill) => skill !== null),
@@ -230,6 +243,14 @@ router.post(
                 });
             }
 
+            const completeness = validateProfileCompleteness({
+                preferred_roles,
+                preferred_locations,
+                experience_years: experience_years ?? 0,
+                degree,
+                has_skills: false,
+            });
+
             const result = await pool.query(
     `INSERT INTO user_profiles (
         id,
@@ -239,10 +260,11 @@ router.post(
         graduation_year,
         experience_years,
         preferred_locations,
-        preferred_roles
+        preferred_roles,
+        is_profile_complete
     )
     OVERRIDING SYSTEM VALUE
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
     RETURNING *`,
                 [
                     authenticatedUserId,
@@ -252,7 +274,8 @@ router.post(
                     graduation_year,
                     experience_years ?? 0,
                     preferred_locations,
-                    preferred_roles
+                    preferred_roles,
+                    completeness.isComplete
                 ]
             );
 
@@ -324,34 +347,44 @@ router.put(
             const result = await pool.query(
                 `UPDATE user_profiles
                  SET
-                    name = COALESCE($1::VARCHAR(255), name),
+                    name = CASE
+                        WHEN $9 THEN COALESCE($1::VARCHAR(255), name)
+                        ELSE name
+                    END,
                     email = CASE
-                        WHEN $2::VARCHAR(255) IS NULL THEN email
+                        WHEN NOT $14 THEN email
                         WHEN EXISTS (
                             SELECT 1
                             FROM user_profiles existing_profile
                             WHERE existing_profile.email = $2::VARCHAR(255)
                               AND existing_profile.id <> $8
                         ) THEN email
-                        ELSE $2::VARCHAR(255)
+                        ELSE COALESCE($2::VARCHAR(255), email)
                     END,
-                    degree = COALESCE($3::VARCHAR(255), degree),
-                    graduation_year = COALESCE($4::INTEGER, graduation_year),
-                    experience_years = COALESCE($5::NUMERIC(3,1), experience_years),
-                    preferred_locations = COALESCE($6::TEXT, preferred_locations),
-                    preferred_roles = COALESCE($7::TEXT, preferred_roles),
+                    degree = CASE WHEN $10 THEN $3::VARCHAR(255) ELSE degree END,
+                    graduation_year = CASE WHEN $11 THEN $4::INTEGER ELSE graduation_year END,
+                    experience_years = CASE WHEN $12 THEN COALESCE($5::NUMERIC(3,1), 0) ELSE experience_years END,
+                    preferred_locations = CASE WHEN $13 THEN $6::TEXT ELSE preferred_locations END,
+                    preferred_roles = CASE WHEN $15 THEN $7::TEXT ELSE preferred_roles END,
                     updated_at = CURRENT_TIMESTAMP
                  WHERE id = $8
                  RETURNING *`,
                 [
-                    name ?? null,
-                    email ?? null,
-                    degree ?? null,
-                    graduation_year ?? null,
-                    experience_years ?? null,
-                    preferred_locations ?? null,
-                    preferred_roles ?? null,
-                    profileId
+                    hasOwnField(req.body, "name") ? normalizeNullableText(name) : null,
+                    hasOwnField(req.body, "email") ? normalizeNullableText(email) : null,
+                    hasOwnField(req.body, "degree") ? normalizeNullableText(degree) : null,
+                    hasOwnField(req.body, "graduation_year") ? normalizeNullableNumber(graduation_year) : null,
+                    hasOwnField(req.body, "experience_years") ? normalizeNullableNumber(experience_years) : null,
+                    hasOwnField(req.body, "preferred_locations") ? normalizeNullableText(preferred_locations) : null,
+                    hasOwnField(req.body, "preferred_roles") ? normalizeNullableText(preferred_roles) : null,
+                    profileId,
+                    hasOwnField(req.body, "name"),
+                    hasOwnField(req.body, "degree"),
+                    hasOwnField(req.body, "graduation_year"),
+                    hasOwnField(req.body, "experience_years"),
+                    hasOwnField(req.body, "preferred_locations"),
+                    hasOwnField(req.body, "email"),
+                    hasOwnField(req.body, "preferred_roles")
                 ]
             );
 
@@ -361,9 +394,16 @@ router.put(
                 });
             }
 
+            const completeness =
+                await recalculateProfileCompleteness(profileId);
+            const updatedProfile = {
+                ...result.rows[0],
+                is_profile_complete: completeness.isComplete,
+            };
+
             res.json({
                 message: "Profile updated successfully",
-                profile: result.rows[0],
+                profile: updatedProfile,
             });
 
         } catch (error: any) {

@@ -4,6 +4,7 @@ import {
     authenticateToken,
     AuthRequest,
 } from "../middleware/authMiddleware";
+import { recalculateProfileCompleteness } from "../services/profileCompleteness";
 
 const router = express.Router();
 
@@ -118,6 +119,7 @@ router.post(
                 `,
                 [userProfileId, skillId]
             );
+            await recalculateProfileCompleteness(userProfileId);
 
             res.status(201).json({
                 message: "Skill added successfully",
@@ -192,6 +194,8 @@ router.delete(
                     error: "Skill not found in profile",
                 });
             }
+
+            await recalculateProfileCompleteness(userProfileId);
 
             res.json({
                 message: "Skill removed successfully",

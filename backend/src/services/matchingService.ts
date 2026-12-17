@@ -1,24 +1,86 @@
 import pool from "../config/db";
 import { PoolClient } from "pg";
+import { validateProfileCompleteness } from "./profileCompleteness";
 
 export interface MatchingUser {
     id: number;
     email: string;
+    missingFields: string[];
+    isProfileComplete: boolean;
+}
+
+export function isProfileEligibleForMatching(
+    isProfileComplete: boolean | null | undefined
+): boolean {
+    return isProfileComplete === true;
+}
+
+export async function getLatestProfileEligibility(
+    userProfileId: number
+): Promise<boolean | null> {
+    const result = await pool.query(
+        `SELECT is_profile_complete
+         FROM user_profiles
+         WHERE id = $1`,
+        [userProfileId]
+    );
+
+    if (result.rows.length === 0) {
+        return null;
+    }
+
+    return result.rows[0].is_profile_complete === true;
 }
 
 export async function getUsersForMatching(): Promise<MatchingUser[]> {
     const result = await pool.query(
-        `SELECT u.id, u.email
+        `SELECT u.id,
+                u.email,
+                up.preferred_roles,
+                up.preferred_locations,
+                up.experience_years,
+                up.degree,
+                up.is_profile_complete,
+                EXISTS (
+                    SELECT 1
+                    FROM user_profile_skills ups
+                    WHERE ups.user_profile_id = up.id
+                ) AS has_skills
          FROM users u
          INNER JOIN user_profiles up
             ON up.id = u.id
+         WHERE up.is_profile_complete = TRUE
          ORDER BY u.id`
     );
 
-    return result.rows.map((user) => ({
-        id: Number(user.id),
-        email: user.email,
-    }));
+    const eligibleUsers: MatchingUser[] = [];
+
+    for (const user of result.rows) {
+        const profile = {
+            preferred_roles: user.preferred_roles,
+            preferred_locations: user.preferred_locations,
+            experience_years: user.experience_years,
+            degree: user.degree,
+            has_skills: Boolean(user.has_skills),
+        };
+        const validation = validateProfileCompleteness(profile);
+
+        if (!validation.isComplete) {
+            console.warn(
+                `Skipping incomplete profile ${user.id} for matching; missing fields: ${validation.missingFields.join(", ")}`
+            );
+            continue;
+        }
+
+        eligibleUsers.push({
+            id: Number(user.id),
+            email: user.email,
+            missingFields: [],
+            isProfileComplete: true,
+        });
+    }
+
+    return eligibleUsers;
 }
 
 export async function calculateSkillScore(
@@ -108,10 +170,21 @@ const requiredScore =
 }
 
 export function calculateExperienceScore(
-    userExperience: number,
+    userExperience: number | null | undefined,
     experienceMin?: number,
     experienceMax?: number
 ): number {
+    const normalizedExperience =
+        userExperience !== null &&
+        userExperience !== undefined &&
+        Number.isFinite(Number(userExperience))
+            ? Number(userExperience)
+            : 0;
+
+    if (!Number.isFinite(normalizedExperience)) {
+        return 0;
+    }
+
     // No experience requirement found
     if (
         experienceMin === undefined &&
@@ -127,18 +200,18 @@ export function calculateExperienceScore(
     }
 
     // User meets the minimum requirement
-    if (userExperience >= experienceMin) {
+    if (normalizedExperience >= experienceMin) {
         return 100;
     }
 
     // User has no experience
-    if (userExperience <= 0) {
+    if (normalizedExperience <= 0) {
         return 0;
     }
 
     // User is below the minimum requirement
     const score =
-        (userExperience / experienceMin) * 100;
+        (normalizedExperience / experienceMin) * 100;
 
     return Number(
         Math.max(0, Math.min(100, score)).toFixed(2)
@@ -288,8 +361,8 @@ function normalizeCity(
 }
 
 export function calculateRoleScore(
-    preferredRoles: string,
-    jobTitle: string
+    preferredRoles: string | null | undefined,
+    jobTitle: string | null | undefined
 ): number {
     if (!preferredRoles || !jobTitle) {
         return 0;
@@ -398,8 +471,12 @@ export type JobSeniority =
     | "MANAGER";
 
 export function getJobSeniority(
-    jobTitle: string
+    jobTitle: string | null | undefined
 ): JobSeniority {
+    if (!jobTitle) {
+        return "STANDARD";
+    }
+
     const title = jobTitle
         .toLowerCase()
         .replace(/[^a-z0-9\s]/g, " ")
@@ -576,7 +653,7 @@ export function calculateSeniorityScore(
 }
 
 export function calculateEducationScore(
-    userDegree: string,
+    userDegree: string | null | undefined,
     jobDescription?: string
 ): number {
     // No job description
@@ -585,7 +662,7 @@ export function calculateEducationScore(
     }
 
     const normalizedDegree =
-        userDegree.toLowerCase();
+        (userDegree || "").toLowerCase().trim();
 
     const normalizedDescription =
         jobDescription.toLowerCase();
@@ -721,9 +798,15 @@ export async function getUserProfileForMatching(
             degree,
             experience_years,
             preferred_locations,
-            preferred_roles
-         FROM user_profiles
-         WHERE id = $1`,
+            preferred_roles,
+            is_profile_complete,
+            EXISTS (
+                SELECT 1
+                FROM user_profile_skills ups
+                WHERE ups.user_profile_id = up.id
+            ) AS has_skills
+         FROM user_profiles up
+         WHERE up.id = $1`,
         [userProfileId]
     );
 
@@ -742,6 +825,15 @@ export async function calculateJobMatch(
 ) {
     const profile =
         await getUserProfileForMatching(userProfileId);
+    const validation = validateProfileCompleteness(profile);
+    if (
+        !isProfileEligibleForMatching(profile.is_profile_complete) ||
+        !validation.isComplete
+    ) {
+        throw new Error(
+            `Cannot calculate matches for incomplete profile ${userProfileId}`
+        );
+    }
 
    const jobResult = await pool.query(
     `SELECT
@@ -1294,6 +1386,16 @@ export async function generateMatchesForUser(
         const profileStartedAt = Date.now();
         const profile = await getUserProfileForMatching(userProfileId);
         const profileDurationMs = Date.now() - profileStartedAt;
+        const validation = validateProfileCompleteness(profile);
+        if (
+            !isProfileEligibleForMatching(profile.is_profile_complete) ||
+            !validation.isComplete
+        ) {
+            console.warn(
+                `Skipping incomplete profile ${userProfileId} for matching; missing fields: ${validation.missingFields.join(", ")}`
+            );
+            return { processedJobs: 0 };
+        }
 
         stage = "job range";
         const jobRangeStartedAt = Date.now();

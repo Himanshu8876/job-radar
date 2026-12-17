@@ -4,12 +4,14 @@ import { runAllCollectors } from "../collectors/collectorService";
 import {
     generateMatchesForUser,
     getMatchesForUser,
+    getLatestProfileEligibility,
     getUsersForMatching,
     markJobsAsEmailed,
 } from "../services/matchingService";
 import { sendEmail } from "../services/emailService";
 
 const SCHEDULER_TIME_ZONE = "Asia/Kolkata";
+export const JOB_SCHEDULER_CRON = "0 8 * * 1,4";
 
 function formatTime(date: Date): string {
     const parts = new Intl.DateTimeFormat("en-CA", {
@@ -41,6 +43,39 @@ function emailErrorMessage(error: unknown): string {
     );
 }
 
+export function canSendJobMatchEmail(
+    isProfileComplete: boolean,
+    matchingSucceeded: boolean,
+    newMatchCount: number
+): boolean {
+    return (
+        isProfileComplete &&
+        matchingSucceeded &&
+        newMatchCount > 0
+    );
+}
+
+export async function shouldSendJobMatchEmail(
+    userId: number,
+    matchingSucceeded: boolean,
+    newMatchCount: number,
+    lookupLatestEligibility: (
+        userProfileId: number
+    ) => Promise<boolean | null> = getLatestProfileEligibility
+): Promise<boolean> {
+    try {
+        const latestProfileComplete =
+            await lookupLatestEligibility(userId);
+        return canSendJobMatchEmail(
+            latestProfileComplete === true,
+            matchingSucceeded,
+            newMatchCount
+        );
+    } catch {
+        return false;
+    }
+}
+
 export async function runDailyMatching(runId?: string): Promise<number> {
     let emailDurationMs = 0;
 
@@ -52,11 +87,37 @@ export async function runDailyMatching(runId?: string): Promise<number> {
         const users = await getUsersForMatching();
 
         for (const user of users) {
-            const matchResult = await generateMatchesForUser(user.id);
-            const matches = await getMatchesForUser(user.id);
-            const newMatches = matches.jobs.filter((job) => job.is_new);
+            if (!user.isProfileComplete) {
+                console.warn(
+                    `Skipping emails for incomplete profile ${user.id}`
+                );
+                continue;
+            }
 
-            if (newMatches.length > 0) {
+            let matchResult: { processedJobs: number };
+            let matches;
+            let matchingSucceeded = true;
+
+            try {
+                matchResult = await generateMatchesForUser(user.id);
+                matches = await getMatchesForUser(user.id);
+            } catch (error) {
+                matchingSucceeded = false;
+                console.error(
+                    `Skipping emails for profile ${user.id} after matching failure: ${emailErrorMessage(error)}`
+                );
+                continue;
+            }
+
+            const newMatches = matches.jobs.filter((job) => job.is_new);
+            const shouldSendEmail =
+                await shouldSendJobMatchEmail(
+                    user.id,
+                    matchingSucceeded,
+                    newMatches.length
+                );
+
+            if (shouldSendEmail) {
                 let emailSent = false;
                 const emailStartedAt = Date.now();
 
@@ -235,7 +296,7 @@ export async function runDailyPipeline(
 }
 
 export function startJobScheduler() {
-    const task = cron.schedule("0 9 * * *", async () => {
+    const task = cron.schedule(JOB_SCHEDULER_CRON, async () => {
         await runDailyPipeline("scheduled").catch(() => undefined);
     }, {
         timezone: SCHEDULER_TIME_ZONE,
@@ -245,7 +306,7 @@ export function startJobScheduler() {
     console.log("============================================================");
     console.log("⏰ JOB SCHEDULER STARTED");
     console.log(`Timezone: ${SCHEDULER_TIME_ZONE}`);
-    console.log("Daily schedule: 09:00");
+    console.log("Daily schedule: Monday and Thursday at 08:00");
     console.log(`Current server time: ${currentTime.toString()}`);
     console.log(
         `Current timezone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`
