@@ -146,13 +146,18 @@ export function calculateExperienceScore(
 }
 
 export function calculateLocationScore(
-    preferredLocations: string,
-    jobLocation?: string,
+    preferredLocations: string | null | undefined,
+    jobLocation?: string | null,
     country?: string,
     workplaceType?: string
 ): number {
-    if (!jobLocation) {
-        return 50;
+    if (
+        !preferredLocations ||
+        preferredLocations.trim().length === 0 ||
+        !jobLocation ||
+        jobLocation.trim().length === 0
+    ) {
+        return 0;
     }
 
     const normalizedJobLocation =
