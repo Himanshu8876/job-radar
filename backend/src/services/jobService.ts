@@ -391,76 +391,19 @@ export async function bulkSaveJobs(
  */
 export async function markMissingJobsAsClosed(
     companyId: number,
-    collectionStartedAt: Date
+    fetchedJobs: NormalizedJob[]
 ): Promise<number> {
+    const uniqueKeys = new Map<string, NormalizedJob>();
+    for (const job of fetchedJobs) {
+        uniqueKeys.set(
+            getJobKey(job.source, job.sourceJobId),
+            job
+        );
+    }
 
-    const closureCandidates = await retryDatabaseOperation(
-        `Count closure candidates for company ${companyId}`,
-        () => pool.query(
-            `SELECT
-            COUNT(*) AS candidate_count,
-            ($2::timestamptz AT TIME ZONE 'UTC') AS cutoff
-         FROM jobs
-         WHERE company_id = $1
-         AND last_seen_at < ($2::timestamptz AT TIME ZONE 'UTC')
-         AND closed_at IS NULL`,
-            [
-                companyId,
-                collectionStartedAt,
-            ]
-        )
-    );
-
-    console.log(
-        `[JOB CLOSURE DEBUG]\ncompanyId: ${companyId}\ncollectionStartedAt received: ${collectionStartedAt.toISOString()}\ncandidate jobs for closure: ${closureCandidates.rows[0].candidate_count}\ncutoff selected: ${new Date(closureCandidates.rows[0].cutoff).toISOString()}`
-    );
-
-    const jobTimestampStats = await retryDatabaseOperation(
-        `Load job timestamps for company ${companyId}`,
-        () => pool.query(
-            `SELECT
-            COUNT(*) AS total,
-            MIN(last_seen_at) AS min_last_seen,
-            MAX(last_seen_at) AS max_last_seen,
-            MIN(closed_at) AS min_closed_at,
-            MAX(closed_at) AS max_closed_at
-         FROM jobs
-         WHERE company_id = $1`,
-            [companyId]
-        )
-    );
-
-    const preUpdateCandidateCount = await retryDatabaseOperation(
-        `Recount closure candidates for company ${companyId}`,
-        () => pool.query(
-            `SELECT COUNT(*) AS candidate_count
-         FROM jobs
-         WHERE company_id = $1
-         AND last_seen_at < ($2::timestamptz AT TIME ZONE 'UTC')
-         AND closed_at IS NULL`,
-            [
-                companyId,
-                collectionStartedAt,
-            ]
-        )
-    );
-
-    const databaseClocks = await retryDatabaseOperation(
-        "Read database clocks for job closure",
-        () => pool.query(
-            `SELECT
-            CURRENT_TIMESTAMP AS current_timestamp,
-            clock_timestamp() AS clock_timestamp`
-        )
-    );
-
-    console.log(
-        `[JOB CLOSURE DEBUG]\nUPDATE cutoff: ${collectionStartedAt.toISOString()}\ncompanyId: ${companyId}\ncollectionStartedAt: ${collectionStartedAt.toISOString()}\ncurrent timestamp: ${new Date(databaseClocks.rows[0].current_timestamp).toISOString()}\nclock timestamp: ${new Date(databaseClocks.rows[0].clock_timestamp).toISOString()}`
-    );
-
-    console.log(
-        `[JOB CLOSURE DEBUG]\ncompanyId: ${companyId}\nlast_seen_at stats: ${JSON.stringify(jobTimestampStats.rows[0])}\npre-UPDATE candidate count: ${preUpdateCandidateCount.rows[0].candidate_count}`
-    );
+    const fetched = [...uniqueKeys.values()];
+    const sources = fetched.map((job) => job.source);
+    const sourceJobIds = fetched.map((job) => job.sourceJobId);
 
     const result = await retryDatabaseOperation(
         `Close missing jobs for company ${companyId}`,
@@ -468,40 +411,16 @@ export async function markMissingJobsAsClosed(
             `UPDATE jobs
          SET closed_at = CURRENT_TIMESTAMP
          WHERE company_id = $1
-         AND last_seen_at < ($2::timestamptz AT TIME ZONE 'UTC')
-         AND closed_at IS NULL`,
-            [
-                companyId,
-                collectionStartedAt,
-            ]
+         AND closed_at IS NULL
+         AND NOT EXISTS (
+            SELECT 1
+            FROM UNNEST($2::text[], $3::text[])
+                AS fetched(source, source_job_id)
+            WHERE fetched.source = jobs.source
+              AND fetched.source_job_id = jobs.source_job_id
+         )`,
+            [companyId, sources, sourceJobIds]
         )
-    );
-
-    console.log(
-        `[JOB CLOSURE DEBUG]\nUPDATE rowCount: ${result.rowCount}\nUPDATE command: ${result.command}`
-    );
-
-    const postUpdateCounts = await retryDatabaseOperation(
-        `Count remaining open jobs for company ${companyId}`,
-        () => pool.query(
-            `SELECT
-            COUNT(*) FILTER (WHERE closed_at IS NULL) AS active_jobs,
-            COUNT(*) FILTER (WHERE closed_at IS NOT NULL) AS closed_jobs,
-            COUNT(*) FILTER (
-                WHERE last_seen_at < ($2::timestamptz AT TIME ZONE 'UTC')
-                AND closed_at IS NULL
-            ) AS remaining_candidates
-         FROM jobs
-         WHERE company_id = $1`,
-            [
-                companyId,
-                collectionStartedAt,
-            ]
-        )
-    );
-
-    console.log(
-        `[JOB CLOSURE DEBUG]\nPost-UPDATE counts: ${JSON.stringify(postUpdateCounts.rows[0])}`
     );
 
     return result.rowCount ?? 0;
