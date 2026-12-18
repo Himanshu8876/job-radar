@@ -3,11 +3,47 @@ import {
     bulkSaveJobs,
     markMissingJobsAsClosed
 } from "../services/jobService";
+import { NormalizedJob } from "./types";
+
+export interface ExistingJobForReconciliation {
+    companyId: number;
+    source: string;
+    sourceJobId: string;
+    closedAt?: Date | string | null;
+}
+
+export function getMissingJobKeysForCompany(
+    companyId: number,
+    existingJobs: ExistingJobForReconciliation[],
+    fetchedJobs: NormalizedJob[]
+): string[] {
+    const fetchedKeys = new Set(
+        fetchedJobs.map((job) =>
+            JSON.stringify([job.source, job.sourceJobId])
+        )
+    );
+
+    return existingJobs
+        .filter((job) =>
+            job.companyId === companyId &&
+            job.closedAt == null &&
+            !fetchedKeys.has(
+                JSON.stringify([job.source, job.sourceJobId])
+            )
+        )
+        .map((job) =>
+            JSON.stringify([job.source, job.sourceJobId])
+        );
+}
 
 export async function runCollector(
     companyId: number,
     collector: JobCollector,
-    companyName = String(companyId)
+    companyName = String(companyId),
+    dependencies: {
+        bulkSaveJobs?: typeof bulkSaveJobs;
+        markMissingJobsAsClosed?: typeof markMissingJobsAsClosed;
+    } = {}
 ): Promise<{
     totalJobs: number;
     newJobs: number;
@@ -36,18 +72,15 @@ export async function runCollector(
         console.log(
             `Collector returned for company ${companyName}.\nSnapshot complete: false\nJob closure: SKIPPED`
         );
-
-        if (jobs.length === 0) {
-            console.log(
-                `✅ runCollector RESOLVING for company: ${companyName}`
-            );
-            return {
-                totalJobs: 0,
-                newJobs: 0,
-                updatedJobs: 0,
-                closedJobs: 0
-            };
-        }
+        console.log(
+            "Skipping job save and job closure for partial collections."
+        );
+        return {
+            totalJobs: 0,
+            newJobs: 0,
+            updatedJobs: 0,
+            closedJobs: 0
+        };
     }
 
     const saveStartedAt = Date.now();
@@ -55,7 +88,12 @@ export async function runCollector(
         `[PERF DEBUG] Starting bulk save of ${jobs.length} jobs`
     );
 
-    const saveResult = await bulkSaveJobs(companyId, jobs);
+    const saveJobs =
+        dependencies.bulkSaveJobs ?? bulkSaveJobs;
+    const closeMissingJobs =
+        dependencies.markMissingJobsAsClosed ??
+        markMissingJobsAsClosed;
+    const saveResult = await saveJobs(companyId, jobs);
     const newJobs = saveResult.newJobs;
     const updatedJobs = saveResult.updatedJobs;
     const elapsedSeconds =
@@ -72,9 +110,9 @@ export async function runCollector(
         console.log(
             `[PERF DEBUG] Before markMissingJobsAsClosed for ${companyName}`
         );
-        closedJobs = await markMissingJobsAsClosed(
+        closedJobs = await closeMissingJobs(
             companyId,
-            collectionStartedAt
+            jobs
         );
         console.log(
             `[PERF DEBUG] After markMissingJobsAsClosed for ${companyName}`
