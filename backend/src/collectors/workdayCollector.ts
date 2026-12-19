@@ -292,7 +292,9 @@ const indiaJobs = newItems.filter((posting) =>
             }
 
             const description = info.jobDescription ?? "";
-            const experience = extractExperience(description);
+            const experience = extractExperience(
+                `${info.title || posting.title || ""}\n${description}`
+            );
 
             const locationParts = [
                 info.location,

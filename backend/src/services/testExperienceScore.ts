@@ -1,3 +1,4 @@
+import assert = require("node:assert/strict");
 import { calculateExperienceScore } from "./matchingService";
 
 const userExperience = 2;
@@ -46,3 +47,8 @@ for (const testCase of testCases) {
         `${testCase.name} -> ${score}`
     );
 }
+
+assert.equal(calculateExperienceScore(1.2, undefined, undefined), 100);
+assert.equal(calculateExperienceScore(1.2, 12, 15), 10);
+assert.equal(calculateExperienceScore(13.5, 12, 15), 100);
+assert.equal(calculateExperienceScore(20, 12, 15), 76.67);

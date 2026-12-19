@@ -222,7 +222,9 @@ class GreenhouseCollector implements JobCollector {
         const normalizedJobs: NormalizedJob[] =
             data.jobs.map((job) => {
                 const experience =
-                    extractExperience(job.content);
+                    extractExperience(
+                        `${job.title}\n${job.content || ""}`
+                    );
 
                 return {
                     source: "greenhouse",

@@ -288,7 +288,7 @@ export default class LeverCollector
                 ].join("\n\n");
 
                 const experience =
-                    extractExperience(description);
+                    extractExperience(`${job.text}\n${description}`);
 
                 normalizedPage.push({
                     source: "lever",

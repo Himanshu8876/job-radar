@@ -193,23 +193,41 @@ export function calculateExperienceScore(
         return 100;
     }
 
-    // Minimum experience is not defined
-    // but maximum is defined
+    // A maximum is set but no minimum: the job has no lower
+    // qualification barrier, so it does not penalize the user.
     if (experienceMin === undefined) {
         return 100;
     }
 
-    // User meets the minimum requirement
-    if (normalizedExperience >= experienceMin) {
+    // Exact fresher range
+    if (experienceMin === 0 && experienceMax === 0) {
         return 100;
     }
 
-    // User has no experience
-    if (normalizedExperience <= 0) {
-        return 0;
+    // User is within a valid experience range
+    if (
+        normalizedExperience >= experienceMin &&
+        (experienceMax === undefined ||
+            normalizedExperience <= experienceMax)
+    ) {
+        return 100;
     }
 
-    // User is below the minimum requirement
+    // User exceeds the upper bound. This is a mild overqualification
+    // penalty rather than a hard experience failure.
+    if (
+        experienceMax !== undefined &&
+        normalizedExperience > experienceMax
+    ) {
+        const excessRatio =
+            (normalizedExperience - experienceMax) /
+            Math.max(experienceMax, 1);
+        const score = 100 - (excessRatio * 70);
+        return Number(Math.max(20, Math.min(100, score)).toFixed(2));
+    }
+
+    // User meets the minimum requirement
+    // User is below the minimum requirement.
     const score =
         (normalizedExperience / experienceMin) * 100;
 
@@ -525,7 +543,7 @@ export function getJobSeniority(
 
     // Lead
     if (
-        /\blead\b/.test(title)
+        /\blead(er)?\b/.test(title)
     ) {
         return "LEAD";
     }
@@ -1030,9 +1048,10 @@ AND jm.role_score > 0
 AND jm.seniority_score >= 80
 AND j.closed_at IS NULL
 AND jm.location_score > 0
+AND jm.score >= 60
 AND (
     j.experience_min IS NULL
-    OR j.experience_min <= up.experience_years
+    OR up.experience_years >= j.experience_min
 )
 AND NOT EXISTS (
     SELECT 1
