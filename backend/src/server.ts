@@ -289,7 +289,7 @@ app.get('/api/health', (_req, res) => {
     success: true,
     status: 'healthy',
     service: 'job-radar-backend',
-    environment:  'development',
+    environment:'development',
     uptime: Math.floor(process.uptime()),
     timestamp: new Date().toISOString(),
   });

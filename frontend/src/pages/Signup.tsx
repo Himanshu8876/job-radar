@@ -21,11 +21,8 @@ function Signup() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
   const [showOtpModal, setShowOtpModal] = useState(false);
   const [otp, setOtp] = useState("");
-  const [otpError, setOtpError] = useState("");
-  const [emailNotice, setEmailNotice] = useState("");
   const [secondsLeft, setSecondsLeft] = useState(600);
   const [resendCooldown, setResendCooldown] = useState(60);
 
@@ -48,7 +45,6 @@ function Signup() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setError("");
     if (!formIsValid) return;
 
     try {
@@ -59,18 +55,20 @@ function Signup() {
         password,
         confirmPassword,
       });
-      setEmailNotice(response.data.emailSent === true ? EMAIL_SENT_NOTICE : "");
+      if (response.data.emailSent === true) {
+        showToast(EMAIL_SENT_NOTICE, "success");
+      }
       setOtp("");
-      setOtpError("");
       setSecondsLeft(600);
       setResendCooldown(60);
       setShowOtpModal(true);
     } catch (requestError: unknown) {
-      setError(
+      showToast(
         (axios.isAxiosError<{ message?: string }>(requestError)
           ? requestError.response?.data?.message
           : undefined)
-          || "Unable to start signup. Please try again."
+          || "Unable to start signup. Please try again.",
+        "error"
       );
     } finally {
       setLoading(false);
@@ -79,9 +77,15 @@ function Signup() {
 
   async function verifyOtp(event: FormEvent) {
     event.preventDefault();
-    if (!/^\d{6}$/.test(otp) || secondsLeft === 0) return;
+    if (!/^\d{6}$/.test(otp)) {
+      showToast("Enter the complete 6-digit verification code.", "error");
+      return;
+    }
+    if (secondsLeft === 0) {
+      showToast("This code has expired. Request a new one to continue.", "error");
+      return;
+    }
 
-    setOtpError("");
     try {
       setLoading(true);
       const response = await api.post("/auth/signup/verify", {
@@ -117,11 +121,12 @@ function Signup() {
       await refreshUser();
       navigate("/dashboard", { replace: true });
     } catch (requestError: unknown) {
-      setOtpError(
+      showToast(
         (axios.isAxiosError<{ message?: string }>(requestError)
           ? requestError.response?.data?.message
           : undefined)
-          || "The code could not be verified. Please try again."
+          || "The code could not be verified. Please try again.",
+        "error"
       );
     } finally {
       setLoading(false);
@@ -129,23 +134,24 @@ function Signup() {
   }
 
   async function resendOtp() {
-    setOtpError("");
-    setEmailNotice("");
     try {
       setLoading(true);
       const response = await api.post("/auth/signup/resend", {
         email: normalizedEmail,
       });
-      setEmailNotice(response.data.emailSent === true ? EMAIL_SENT_NOTICE : "");
+      if (response.data.emailSent === true) {
+        showToast(EMAIL_SENT_NOTICE, "success");
+      }
       setOtp("");
       setSecondsLeft(600);
       setResendCooldown(60);
     } catch (requestError: unknown) {
-      setOtpError(
+      showToast(
         (axios.isAxiosError<{ message?: string }>(requestError)
           ? requestError.response?.data?.message
           : undefined)
-          || "Unable to resend the code. Please try again."
+          || "Unable to resend the code. Please try again.",
+        "error"
       );
     } finally {
       setLoading(false);
@@ -164,12 +170,6 @@ function Signup() {
             Start finding your next opportunity with Job Radar.
           </p>
         </header>
-
-        {error && (
-          <p role="alert" className="mb-5 rounded-lg border border-gray-300 px-4 py-3 text-sm">
-            {error}
-          </p>
-        )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
@@ -318,11 +318,6 @@ function Signup() {
             <p className="mt-2 text-sm text-gray-600">
               Enter the 6-digit code sent to <span className="font-medium text-black">{normalizedEmail}</span>, if available.
             </p>
-            {emailNotice && (
-              <p role="status" className="mt-4 rounded-lg border border-gray-300 px-3 py-2 text-sm">
-                {emailNotice}
-              </p>
-            )}
             <form onSubmit={verifyOtp} className="mt-6 space-y-4">
               <label htmlFor="signup-otp" className="block text-sm font-medium">
                 Verification code
@@ -337,7 +332,6 @@ function Signup() {
                 value={otp}
                 onChange={(event) => {
                   setOtp(event.target.value.replace(/\D/g, "").slice(0, 6));
-                  setOtpError("");
                 }}
                 aria-label="6-digit verification code"
                 required
@@ -349,7 +343,6 @@ function Signup() {
                   ? `Code expires in ${minutes}:${seconds.toString().padStart(2, "0")}.`
                   : "This code has expired. Request a new one to continue."}
               </p>
-              {otpError && <p role="alert" className="text-sm text-gray-800">{otpError}</p>}
               <button
                 type="submit"
                 disabled={loading || otp.length !== 6 || secondsLeft === 0}

@@ -6,6 +6,7 @@ import axios from "axios";
 import api from "../api/client";
 import PasswordRequirements from "../components/PasswordRequirements";
 import { meetsPasswordPolicy } from "../utils/passwordPolicy";
+import { useToast } from "../components/ToastProvider";
 
 interface ResetPasswordProps {
   token?: string;
@@ -27,15 +28,13 @@ function ResetPassword({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [succeeded, setSucceeded] = useState(false);
+  const { showToast } = useToast();
 
   const formIsValid = meetsPasswordPolicy(password)
     && password === confirmPassword;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setError("");
     if (!token || !formIsValid) return;
 
     try {
@@ -48,35 +47,23 @@ function ResetPassword({
       if (onSuccess) {
         onSuccess();
       } else {
-        setSucceeded(true);
-        navigate("/reset-password", { replace: true });
+        showToast("Password reset successfully. You can now sign in.", "success");
+        navigate("/login", { replace: true });
       }
     } catch (requestError: unknown) {
-      setError(
+      showToast(
         (axios.isAxiosError<{ message?: string }>(requestError)
           ? requestError.response?.data?.message
           : undefined)
-          || "Unable to reset your password. Please try again."
+          || "Unable to reset your password. Please try again.",
+        "error"
       );
     } finally {
       setLoading(false);
     }
   }
 
-  const content = succeeded ? (
-    <>
-      <h1 className="text-3xl font-bold">Password updated</h1>
-      <p role="status" className="mt-3 text-gray-600">
-        Your password was reset successfully. You can now sign in.
-      </p>
-      <Link
-        to="/login"
-        className="mt-6 block w-full rounded-lg bg-black py-3 text-center font-medium text-white hover:bg-gray-800"
-      >
-        Return to login
-      </Link>
-    </>
-  ) : !token ? (
+  const content = !token ? (
     <>
       <h1 className="text-3xl font-bold">Reset link unavailable</h1>
       <p className="mt-3 text-gray-600">
@@ -95,12 +82,6 @@ function ResetPassword({
         </p>
       </header>
 
-      {error && (
-        <p role="alert" className="mb-5 rounded-lg border border-gray-300 px-4 py-3 text-sm">
-          {error}
-        </p>
-      )}
-
       <form onSubmit={handleSubmit} className="space-y-5">
         <div>
           <label htmlFor="reset-password" className="mb-2 block text-sm font-medium">
@@ -114,7 +95,6 @@ function ResetPassword({
               value={password}
               onChange={(event) => {
                 setPassword(event.target.value);
-                setError("");
               }}
               required
               disabled={loading}
@@ -145,7 +125,6 @@ function ResetPassword({
               value={confirmPassword}
               onChange={(event) => {
                 setConfirmPassword(event.target.value);
-                setError("");
               }}
               required
               disabled={loading}
@@ -161,9 +140,6 @@ function ResetPassword({
               {showConfirmPassword ? <EyeOff aria-hidden="true" className="h-5 w-5" /> : <Eye aria-hidden="true" className="h-5 w-5" />}
             </button>
           </div>
-          {confirmPassword && password !== confirmPassword && (
-            <p className="mt-1 text-sm text-gray-700">Passwords do not match.</p>
-          )}
         </div>
 
         <button
