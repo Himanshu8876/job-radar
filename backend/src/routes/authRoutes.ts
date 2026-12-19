@@ -60,6 +60,13 @@ function createWelcomeEmailHtml(name: string): string {
                             <h1 class="email-heading" style="margin:0 0 24px;color:#000000;font-size:30px;font-weight:700;line-height:1.2;">Welcome to Job Radar!</h1>
                             <p style="margin:0 0 12px;color:#000000;font-size:16px;font-weight:600;line-height:1.6;">Hi ${safeName},</p>
                             <p style="margin:0;color:#000000;font-size:16px;line-height:1.7;">Thanks for joining Job Radar! We're excited to help you find opportunities that fit your goals.</p>
+                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin:24px 0 0;">
+                                <tr>
+                                    <td style="padding:16px 18px;border:1px solid #d1d5db;border-radius:6px;background:#f9fafb;color:#000000;font-size:14px;line-height:1.6;">
+                                        <strong>Important:</strong> Complete your profile and job preferences to receive personalized daily job updates directly in your email.
+                                    </td>
+                                </tr>
+                            </table>
                             <h2 style="margin:30px 0 14px;color:#000000;font-size:17px;font-weight:700;line-height:1.4;">Get started in three steps</h2>
                             <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:collapse;">
                                 <tr>

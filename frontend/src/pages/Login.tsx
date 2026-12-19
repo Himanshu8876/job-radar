@@ -18,19 +18,11 @@ function Login() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [fieldErrors, setFieldErrors] = useState({
-    email: "",
-    password: "",
-  });
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotLoading, setForgotLoading] = useState(false);
-  const [forgotError, setForgotError] = useState("");
   const [forgotStep, setForgotStep] = useState<"email" | "otp">("email");
   const [forgotOtp, setForgotOtp] = useState("");
-  const [forgotOtpError, setForgotOtpError] = useState("");
-  const [forgotEmailNotice, setForgotEmailNotice] = useState("");
   const [forgotSecondsLeft, setForgotSecondsLeft] = useState(600);
   const [forgotResendCooldown, setForgotResendCooldown] = useState(60);
   const [resetToken, setResetToken] = useState("");
@@ -46,20 +38,19 @@ function Login() {
   }, [forgotPasswordOpen, forgotStep]);
 
   function validateForm() {
-    const nextErrors = {
-      email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-        ? ""
-        : "Enter a valid email address.",
-      password: password ? "" : "Enter your password.",
-    };
-
-    setFieldErrors(nextErrors);
-    return !nextErrors.email && !nextErrors.password;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      showToast("Enter a valid email address.", "error");
+      return false;
+    }
+    if (!password) {
+      showToast("Enter your password.", "error");
+      return false;
+    }
+    return true;
   }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    setError("");
 
     if (!validateForm()) {
       return;
@@ -92,7 +83,6 @@ function Login() {
       const errorMessage = message
         || "Login failed. Please check your credentials.";
 
-      setError(errorMessage);
       showToast(errorMessage, "error");
     } finally {
       setLoading(false);
@@ -101,21 +91,18 @@ function Login() {
 
   async function handleForgotPassword(event: FormEvent) {
     event.preventDefault();
-    setForgotError("");
-    setForgotEmailNotice("");
-    setForgotOtpError("");
     try {
       setForgotLoading(true);
       const response = await api.post("/auth/forgot-password", {
         email: forgotEmail,
       });
       if (response.data.challengeActive !== true) {
-        setForgotError("Unable to send the code. Please try again.");
+        showToast("Unable to send the code. Please try again.", "error");
         return;
       }
-      setForgotEmailNotice(
-        response.data.emailSent === true ? EMAIL_SENT_NOTICE : ""
-      );
+      if (response.data.emailSent === true) {
+        showToast(EMAIL_SENT_NOTICE, "success");
+      }
       setForgotOtp("");
       setForgotSecondsLeft(response.data.expiresInSeconds || 600);
       setForgotResendCooldown(response.data.resendAfterSeconds || 60);
@@ -131,15 +118,16 @@ function Login() {
         : undefined;
       if (responseData?.challengeActive) {
         setForgotStep("otp");
-        setForgotEmailNotice("");
-        setForgotOtpError(
-          responseData.message || "Unable to send the code. Please try again."
+        showToast(
+          responseData.message || "Unable to send the code. Please try again.",
+          "error"
         );
         setForgotSecondsLeft(responseData.expiresInSeconds || 600);
         setForgotResendCooldown(responseData.resendAfterSeconds || 60);
       } else {
-        setForgotError(
-          responseData?.message || "Unable to process the request. Please try again."
+        showToast(
+          responseData?.message || "Unable to process the request. Please try again.",
+          "error"
         );
       }
     } finally {
@@ -149,8 +137,14 @@ function Login() {
 
   async function verifyForgotOtp(event: FormEvent) {
     event.preventDefault();
-    setForgotOtpError("");
-    if (!/^\d{6}$/.test(forgotOtp) || forgotSecondsLeft === 0) return;
+    if (!/^\d{6}$/.test(forgotOtp)) {
+      showToast("Enter the complete 6-digit verification code.", "error");
+      return;
+    }
+    if (forgotSecondsLeft === 0) {
+      showToast("This code has expired. Request a new one to continue.", "error");
+      return;
+    }
     try {
       setForgotLoading(true);
       const response = await api.post("/auth/forgot-password/verify", {
@@ -165,11 +159,12 @@ function Login() {
       setForgotPasswordOpen(false);
       setResetModalOpen(true);
     } catch (requestError: unknown) {
-      setForgotOtpError(
+      showToast(
         (axios.isAxiosError<{ message?: string }>(requestError)
           ? requestError.response?.data?.message
           : undefined)
-          || "Invalid or expired verification code."
+          || "Invalid or expired verification code.",
+        "error"
       );
     } finally {
       setForgotLoading(false);
@@ -177,18 +172,16 @@ function Login() {
   }
 
   async function resendForgotOtp() {
-    setForgotOtpError("");
-    setForgotEmailNotice("");
     try {
       setForgotLoading(true);
       const response = await api.post("/auth/forgot-password/resend", {
         email: forgotEmail,
       });
       if (response.data.emailSent !== true) {
-        setForgotOtpError("Unable to resend the code. Please try again.");
+        showToast("Unable to resend the code. Please try again.", "error");
         return;
       }
-      setForgotEmailNotice(EMAIL_SENT_NOTICE);
+      showToast(EMAIL_SENT_NOTICE, "success");
       setForgotOtp("");
       setForgotSecondsLeft(response.data.expiresInSeconds || 600);
       setForgotResendCooldown(response.data.resendAfterSeconds || 60);
@@ -200,8 +193,9 @@ function Login() {
         ? requestError.response?.data
         : undefined;
       setForgotResendCooldown(responseData?.resendAfterSeconds || 60);
-      setForgotOtpError(
-        responseData?.message || "Unable to resend the code. Please try again."
+      showToast(
+        responseData?.message || "Unable to resend the code. Please try again.",
+        "error"
       );
     } finally {
       setForgotLoading(false);
@@ -221,12 +215,6 @@ function Login() {
           </p>
         </div>
 
-        {error && (
-          <div className="mb-5 rounded-lg border border-gray-300 px-4 py-3 text-sm">
-            {error}
-          </div>
-        )}
-
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
             <label htmlFor="login-email" className="mb-2 block text-sm font-medium">
@@ -239,19 +227,11 @@ function Login() {
               value={email}
               onChange={(event) => {
                 setEmail(event.target.value);
-                setFieldErrors((current) => ({ ...current, email: "" }));
               }}
               placeholder="you@example.com"
               required
-              aria-invalid={Boolean(fieldErrors.email)}
-              aria-describedby={fieldErrors.email ? "login-email-error" : undefined}
-              className={`w-full rounded-lg border px-4 py-3 outline-none focus:border-black ${fieldErrors.email ? "border-black" : "border-gray-300"}`}
+              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-black"
             />
-            {fieldErrors.email && (
-              <p id="login-email-error" className="mt-1.5 text-sm text-gray-700">
-                {fieldErrors.email}
-              </p>
-            )}
           </div>
 
           <div>
@@ -263,9 +243,6 @@ function Login() {
                 type="button"
                 onClick={() => {
                   setForgotEmail(email);
-                  setForgotError("");
-                  setForgotOtpError("");
-                  setForgotEmailNotice("");
                   setForgotStep("email");
                   setForgotOtp("");
                   setForgotPasswordOpen(true);
@@ -283,13 +260,10 @@ function Login() {
                 value={password}
                 onChange={(event) => {
                   setPassword(event.target.value);
-                  setFieldErrors((current) => ({ ...current, password: "" }));
                 }}
                 placeholder="Enter your password"
                 required
-                aria-invalid={Boolean(fieldErrors.password)}
-                aria-describedby={fieldErrors.password ? "login-password-error" : undefined}
-                className={`w-full rounded-lg border py-3 pl-4 pr-12 outline-none focus:border-black ${fieldErrors.password ? "border-black" : "border-gray-300"}`}
+                className="w-full rounded-lg border border-gray-300 py-3 pl-4 pr-12 outline-none focus:border-black"
               />
               <button
                 type="button"
@@ -301,11 +275,6 @@ function Login() {
                 {showPassword ? <EyeOff aria-hidden="true" className="h-5 w-5" /> : <Eye aria-hidden="true" className="h-5 w-5" />}
               </button>
             </div>
-            {fieldErrors.password && (
-              <p id="login-password-error" className="mt-1.5 text-sm text-gray-700">
-                {fieldErrors.password}
-              </p>
-            )}
           </div>
 
           <button
@@ -375,7 +344,6 @@ function Login() {
                     disabled={forgotLoading}
                     className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-black disabled:bg-gray-100"
                   />
-                  {forgotError && <p role="alert" className="text-sm text-gray-800">{forgotError}</p>}
                   <button
                     type="submit"
                     disabled={forgotLoading}
@@ -390,11 +358,6 @@ function Login() {
                 <p className="mt-2 text-sm text-gray-600">
                   Enter the 6-digit code for {forgotEmail}.
                 </p>
-                {forgotEmailNotice && (
-                  <p role="status" className="mt-4 rounded-lg border border-gray-300 px-3 py-2 text-sm">
-                    {forgotEmailNotice}
-                  </p>
-                )}
                 <form onSubmit={verifyForgotOtp} className="mt-6 space-y-4">
                   <label htmlFor="forgot-otp" className="block text-sm font-medium">
                     Verification code
@@ -409,7 +372,6 @@ function Login() {
                     value={forgotOtp}
                     onChange={(event) => {
                       setForgotOtp(event.target.value.replace(/\D/g, "").slice(0, 6));
-                      setForgotOtpError("");
                     }}
                     required
                     disabled={forgotLoading}
@@ -420,7 +382,6 @@ function Login() {
                       ? `Code expires in ${Math.floor(forgotSecondsLeft / 60)}:${(forgotSecondsLeft % 60).toString().padStart(2, "0")}.`
                       : "This code has expired. Request a new one to continue."}
                   </p>
-                  {forgotOtpError && <p role="alert" className="text-sm text-gray-800">{forgotOtpError}</p>}
                   <button
                     type="submit"
                     disabled={forgotLoading || forgotOtp.length !== 6 || forgotSecondsLeft === 0}
