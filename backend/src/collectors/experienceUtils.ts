@@ -35,7 +35,7 @@ export function extractExperience(
      * 2 to 5 years
      */
     const rangeMatch = text.match(
-        /(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*years?(?:\s+of\s+experience)?/i
+        /(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?|y\.?\s*o\.?\s*e\.?)(?:\s+of\s+experience)?/i
     );
 
     if (rangeMatch) {
@@ -50,7 +50,7 @@ export function extractExperience(
      * 3+ years of experience
      */
     const plusMatch = text.match(
-        /(\d+(?:\.\d+)?)\s*\+\s*years?(?:\s+of\s+experience)?/i
+        /(\d+(?:\.\d+)?)\s*\+\s*(?:years?|yrs?|y\.?\s*o\.?\s*e\.?)(?:\s+of\s+experience)?/i
     );
 
     if (plusMatch) {
@@ -63,7 +63,7 @@ export function extractExperience(
      * At least X years
      */
     const atLeastMatch = text.match(
-        /at\s+least\s+(\d+(?:\.\d+)?)\s*years?(?:\s+of\s+experience)?/i
+        /at\s+least\s+(\d+(?:\.\d+)?)\s*(?:years?|yrs?|y\.?\s*o\.?\s*e\.?)(?:\s+of\s+experience)?/i
     );
 
     if (atLeastMatch) {
@@ -76,7 +76,7 @@ export function extractExperience(
      * X years of experience
      */
     const singleMatch = text.match(
-        /(\d+(?:\.\d+)?)\s*years?(?:\s+of)?\s+experience/i
+        /(\d+(?:\.\d+)?)\s*(?:years?|yrs?|y\.?\s*o\.?\s*e\.?)(?:\s+of)?\s+(?:experience|exp)/i
     );
 
     if (singleMatch) {

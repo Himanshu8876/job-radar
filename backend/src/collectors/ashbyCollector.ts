@@ -76,7 +76,7 @@ export default class AshbyCollector
                 job.descriptionHtml || "";
 
             const experience =
-                extractExperience(description);
+                extractExperience(`${job.title}\n${description}`);
 
             return {
                 source: "ashby",
