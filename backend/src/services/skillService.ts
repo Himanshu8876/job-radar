@@ -24,6 +24,7 @@ export interface ExtractedSkill {
 export interface ExtractedJobSkills {
     required: ExtractedSkill[];
     niceToHave: ExtractedSkill[];
+    extractionStatus: "SUCCESS" | "SUCCESS_ZERO" | "UNKNOWN";
 }
 
 
@@ -314,7 +315,7 @@ export async function extractJobSkills(
      * Do not add plain "qualifications" here.
      */
     const requiredSectionPattern =
-        /\b(?:requirements|key skills\s*(?:&|and)\s*experience|key skills and experience|required qualifications|basic qualifications|minimum qualifications|required proficiency\s*(?:&|and)\s*qualifications|qualifications[_\s]+section|what do you(?:'|’)ll need|what we(?:'|’)re looking for|what you(?:'|’)ll bring|what you(?:'|’)ll bring to the role)\b/gi;
+        /\b(?:required\s+skills?|what\s+will\s+you\s+need|what\s+you(?:'|’)\s*ll\s+need|must\s+have|requirements|key skills\s*(?:&|and)\s*experience|key skills and experience|required qualifications|basic qualifications|minimum qualifications|required proficiency\s*(?:&|and)\s*qualifications|qualifications[_\s]+section|what do you(?:'|’)ll need|what we(?:'|’)re looking for|what you(?:'|’)ll bring|what you(?:'|’)ll bring to the role)\b/gi;
 
 
     /*
@@ -771,6 +772,14 @@ export async function extractJobSkills(
 
         niceToHave:
             filteredNiceToHaveSkills,
+        extractionStatus:
+            requiredTexts.length === 0 &&
+            niceToHaveTexts.length === 0
+                ? "UNKNOWN"
+                : requiredSkillsWithGroups.length === 0 &&
+                    filteredNiceToHaveSkills.length === 0
+                    ? "SUCCESS_ZERO"
+                    : "SUCCESS",
     };
 }
 
@@ -781,22 +790,23 @@ export async function extractJobSkills(
 
 export async function saveJobSkills(
     jobId: number,
-    skills: {
-        required: {
-            id: number;
-            name: string;
-            skillType: string;
-            requirementGroup?: number;
-        }[];
-
-        niceToHave: {
-            id: number;
-            name: string;
-            skillType: string;
-            requirementGroup?: number;
-        }[];
-    }
+    skills: ExtractedJobSkills
 ): Promise<void> {
+    try {
+        await pool.query(
+            `UPDATE jobs
+             SET skill_extraction_status = $2
+             WHERE id = $1`,
+            [jobId, skills.extractionStatus]
+        );
+    } catch (error: unknown) {
+        const message =
+            error instanceof Error ? error.message : String(error);
+        if (!message.includes("skill_extraction_status") &&
+            !message.includes("column")) {
+            throw error;
+        }
+    }
 
     /*
      * Delete the old skill relationships first.
@@ -908,6 +918,29 @@ export async function bulkSaveJobSkills(
     }
 
     const jobIds = jobSkills.map(({ jobId }) => jobId);
+    try {
+        await client.query(
+            `UPDATE jobs
+             SET skill_extraction_status = status_update.status
+             FROM (
+                SELECT *
+                FROM UNNEST($1::bigint[], $2::text[])
+                    AS status_update(job_id, status)
+             ) AS status_update
+             WHERE jobs.id = status_update.job_id`,
+            [
+                jobIds,
+                jobSkills.map(({ skills }) => skills.extractionStatus),
+            ]
+        );
+    } catch (error: unknown) {
+        const message =
+            error instanceof Error ? error.message : String(error);
+        if (!message.includes("skill_extraction_status") &&
+            !message.includes("column")) {
+            throw error;
+        }
+    }
     await client.query(
         `DELETE FROM job_skills
          WHERE job_id = ANY($1::bigint[])`,

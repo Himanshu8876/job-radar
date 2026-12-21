@@ -9,6 +9,7 @@ import {
     markJobsAsEmailed,
 } from "../services/matchingService";
 import { sendEmail } from "../services/emailService";
+import { createJobMatchEmailHtml } from "../services/emailTemplateService";
 
 const SCHEDULER_TIME_ZONE = "Asia/Kolkata";
 export const JOB_SCHEDULER_CRON = "0 8 * * 1,4";
@@ -125,61 +126,16 @@ export async function runDailyMatching(runId?: string): Promise<number> {
                     await sendEmail(
                         user.email,
                         `Job Radar - ${newMatches.length} new matching jobs`,
-                        `
-                    <h1>Daily Job Radar</h1>
-
-                    <p>
-                        You have
-                        <strong>${newMatches.length}</strong>
-                        new matching jobs today.
-                    </p>
-
-                    ${newMatches.map((job) => `
-                        <div style="
-                            border: 1px solid #ddd;
-                            padding: 16px;
-                            margin: 16px 0;
-                            border-radius: 8px;
-                        ">
-                            <h2>${job.title}</h2>
-
-                            <p>
-                                <strong>Company:</strong>
-                                ${job.company_name}
-                            </p>
-
-                            <p>
-                                <strong>Location:</strong>
-                                ${job.location || "Not specified"}
-                            </p>
-
-                            <p>
-                                <strong>Workplace:</strong>
-                                ${job.workplace_type || "Not specified"}
-                            </p>
-
-                            <p>
-                                <strong>Match Score:</strong>
-                                ${job.score}
-                            </p>
-
-                            <a
-                                href="${job.application_url}"
-                                target="_blank"
-                                style="
-                                    display: inline-block;
-                                    padding: 10px 16px;
-                                    background: #000;
-                                    color: #fff;
-                                    text-decoration: none;
-                                    border-radius: 6px;
-                                "
-                            >
-                                Apply Now
-                            </a>
-                        </div>
-                    `).join("")}
-                `
+                        createJobMatchEmailHtml(
+                            newMatches.map((job) => ({
+                                title: job.title,
+                                companyName: job.company_name,
+                                location: job.location,
+                                workplaceType: job.workplace_type,
+                                score: job.score,
+                                applicationUrl: job.application_url,
+                            }))
+                        )
                     );
                     emailSent = true;
                 } catch (error) {

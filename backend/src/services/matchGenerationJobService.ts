@@ -3,6 +3,8 @@ import { PoolClient } from "pg";
 import pool from "../config/db";
 import { generateMatchesForUser } from "./matchingService";
 import { validateProfileCompleteness } from "./profileCompleteness";
+import { sendEmail } from "./emailService";
+import { createMatchingCompletionEmailHtml } from "./emailTemplateService";
 
 export type MatchGenerationJobStatus =
     | "queued"
@@ -19,6 +21,8 @@ export interface MatchGenerationJob {
     started_at: Date | null;
     completed_at: Date | null;
     updated_at: Date;
+    completion_email_attempted_at: Date | null;
+    completion_email_sent_at: Date | null;
 }
 
 export type MissingMatchProfileField =
@@ -42,7 +46,8 @@ async function findActiveJob(
 ): Promise<MatchGenerationJob | null> {
     const result = await pool.query<MatchGenerationJob>(
         `SELECT id, user_profile_id, status, error_message,
-                created_at, started_at, completed_at, updated_at
+                created_at, started_at, completed_at, updated_at,
+                completion_email_attempted_at, completion_email_sent_at
          FROM match_generation_jobs
          WHERE user_profile_id = $1
            AND status IN ('queued', 'running')
@@ -142,7 +147,8 @@ export async function createOrGetActiveMatchGenerationJob(
                 `INSERT INTO match_generation_jobs (id, user_profile_id)
                  VALUES ($1, $2)
                  RETURNING id, user_profile_id, status, error_message,
-                           created_at, started_at, completed_at, updated_at`,
+                           created_at, started_at, completed_at, updated_at,
+                           completion_email_attempted_at, completion_email_sent_at`,
                 [randomUUID(), userProfileId]
             );
 
@@ -157,13 +163,115 @@ export async function createOrGetActiveMatchGenerationJob(
     return findActiveJob(userProfileId);
 }
 
+export function canSendMatchingCompletionEmail(
+    matchingSucceeded: boolean,
+    completionEmailAttemptedAt: Date | null | undefined
+): boolean {
+    return (
+        matchingSucceeded &&
+        (completionEmailAttemptedAt === null ||
+            completionEmailAttemptedAt === undefined)
+    );
+}
+
+async function sendMatchingCompletionEmail(
+    jobId: string,
+    userProfileId: number
+): Promise<void> {
+    let claimed: { rowCount: number | null } | null = null;
+    try {
+        claimed = await pool.query(
+            `UPDATE match_generation_jobs
+             SET completion_email_attempted_at = CURRENT_TIMESTAMP,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1
+               AND status = 'running'
+               AND completion_email_attempted_at IS NULL
+             RETURNING id`,
+            [jobId]
+        );
+    } catch (error) {
+        const message =
+            error instanceof Error ? error.message : String(error);
+        if (message.includes("completion_email_attempted_at")) {
+            console.warn(
+                `Completion email skipped for match-generation job ${jobId}: migration not applied`
+            );
+            return;
+        }
+        throw error;
+    }
+
+    if (!claimed || claimed.rowCount === 0) {
+        return;
+    }
+
+    try {
+        const [emailResult, matchCountResult] = await Promise.all([
+            pool.query(
+                `SELECT email
+                 FROM users
+                 WHERE id = $1`,
+                [userProfileId]
+            ),
+            pool.query(
+                `SELECT COUNT(*) AS new_match_count
+                 FROM job_matches jm
+                 JOIN jobs j ON j.id = jm.job_id
+                 WHERE jm.user_profile_id = $1
+                   AND jm.email_sent_at IS NULL
+                   AND j.closed_at IS NULL`,
+                [userProfileId]
+            ),
+        ]);
+
+        const email =
+            typeof emailResult.rows[0]?.email === "string"
+                ? emailResult.rows[0].email
+                : "";
+        if (!email) {
+            throw new Error("User email not found");
+        }
+
+        const newMatchCount = Number(matchCountResult.rows[0]?.new_match_count ?? 0);
+        await sendEmail(
+            email,
+            "Job Radar - Matching complete",
+            createMatchingCompletionEmailHtml(newMatchCount)
+        );
+
+        await pool.query(
+            `UPDATE match_generation_jobs
+             SET completion_email_sent_at = CURRENT_TIMESTAMP,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $1
+               AND completion_email_attempted_at IS NOT NULL`,
+            [jobId]
+        );
+
+        await pool.query(
+            `UPDATE job_matches
+             SET email_sent_at = CURRENT_TIMESTAMP
+             WHERE user_profile_id = $1
+               AND email_sent_at IS NULL`,
+            [userProfileId]
+        );
+    } catch (error) {
+        console.error(
+            `Matching completion email failed for profile ${userProfileId}:`,
+            error instanceof Error ? error.message : error
+        );
+    }
+}
+
 export async function getMatchGenerationJob(
     jobId: string,
     userProfileId: number
 ): Promise<MatchGenerationJob | null> {
     const result = await pool.query<MatchGenerationJob>(
         `SELECT id, user_profile_id, status, error_message,
-                created_at, started_at, completed_at, updated_at
+                created_at, started_at, completed_at, updated_at,
+                completion_email_attempted_at, completion_email_sent_at
          FROM match_generation_jobs
          WHERE id = $1 AND user_profile_id = $2`,
         [jobId, userProfileId]
@@ -265,6 +373,10 @@ async function executeClaimedJob(
         );
         await ensureOwnership();
         stopHeartbeat();
+        await sendMatchingCompletionEmail(
+            job.id,
+            Number(job.user_profile_id)
+        );
 
         const result = await pool.query(
             `UPDATE match_generation_jobs
