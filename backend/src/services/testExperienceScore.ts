@@ -48,7 +48,11 @@ for (const testCase of testCases) {
     );
 }
 
-assert.equal(calculateExperienceScore(1.2, undefined, undefined), 100);
+assert.equal(calculateExperienceScore(1.2, undefined, undefined), 0);
 assert.equal(calculateExperienceScore(1.2, 12, 15), 10);
 assert.equal(calculateExperienceScore(13.5, 12, 15), 100);
 assert.equal(calculateExperienceScore(20, 12, 15), 76.67);
+assert.equal(calculateExperienceScore(1.8, 3, undefined), 60);
+assert.equal(calculateExperienceScore(0, 0, 0), 100);
+assert.equal(calculateExperienceScore(1, undefined, 2), 100);
+assert.equal(calculateExperienceScore(3, undefined, 2), 65);

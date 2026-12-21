@@ -87,86 +87,39 @@ export async function calculateSkillScore(
     jobId: number,
     userProfileId: number
 ): Promise<number> {
+    let extractionStatus: "SUCCESS" | "SUCCESS_ZERO" | "UNKNOWN" | undefined;
+    try {
+        const statusResult = await pool.query(
+            `SELECT skill_extraction_status
+             FROM jobs
+             WHERE id = $1`,
+            [jobId]
+        );
+        extractionStatus =
+            statusResult.rows[0]?.skill_extraction_status;
+    } catch (error: unknown) {
+        const message =
+            error instanceof Error ? error.message : String(error);
+        if (!message.includes("skill_extraction_status") &&
+            !message.includes("column")) {
+            throw error;
+        }
+    }
+
     const result = await pool.query(
         `SELECT
-            COUNT(
-                CASE
-                    WHEN js.skill_type = 'REQUIRED'
-                    THEN 1
-                END
-            ) AS total_required_skills,
-
-            COUNT(
-                CASE
-                    WHEN js.skill_type = 'REQUIRED'
-                    AND ups.skill_id IS NOT NULL
-                    THEN 1
-                END
-            ) AS matched_required_skills,
-
-            COUNT(
-                CASE
-                    WHEN js.skill_type = 'NICE_TO_HAVE'
-                    THEN 1
-                END
-            ) AS total_nice_to_have_skills,
-
-            COUNT(
-                CASE
-                    WHEN js.skill_type = 'NICE_TO_HAVE'
-                    AND ups.skill_id IS NOT NULL
-                    THEN 1
-                END
-            ) AS matched_nice_to_have_skills
-
+            js.skill_type,
+            js.requirement_group,
+            js.skill_id,
+            (ups.skill_id IS NOT NULL) AS matched
          FROM job_skills js
-
          LEFT JOIN user_profile_skills ups
             ON js.skill_id = ups.skill_id
             AND ups.user_profile_id = $2
-
          WHERE js.job_id = $1`,
         [jobId, userProfileId]
     );
-
-    const totalRequiredSkills = Number(
-        result.rows[0].total_required_skills
-    );
-
-    const matchedRequiredSkills = Number(
-        result.rows[0].matched_required_skills
-    );
-
-    const totalNiceToHaveSkills = Number(
-        result.rows[0].total_nice_to_have_skills
-    );
-
-    const matchedNiceToHaveSkills = Number(
-        result.rows[0].matched_nice_to_have_skills
-    );
-
-    if (
-    totalRequiredSkills === 0 &&
-    totalNiceToHaveSkills === 0
-) {
-    return 0;
-}
-
-const requiredScore =
-    totalRequiredSkills === 0
-        ? 100
-        : (matchedRequiredSkills / totalRequiredSkills) * 100;
-
-    const niceToHaveScore =
-        totalNiceToHaveSkills === 0
-            ? 0
-            : (matchedNiceToHaveSkills / totalNiceToHaveSkills) * 100;
-
-    const skillScore =
-        requiredScore * 0.80 +
-        niceToHaveScore * 0.20;
-
-    return Number(skillScore.toFixed(2));
+    return calculateSkillScoreFromRows(result.rows, extractionStatus);
 }
 
 export function calculateExperienceScore(
@@ -185,18 +138,25 @@ export function calculateExperienceScore(
         return 0;
     }
 
-    // No experience requirement found
+    // Missing experience requirements are unknown, not satisfied.
     if (
         experienceMin === undefined &&
         experienceMax === undefined
     ) {
-        return 100;
+        return 0;
     }
 
     // A maximum is set but no minimum: the job has no lower
-    // qualification barrier, so it does not penalize the user.
+    // qualification barrier, but a candidate above the maximum
+    // does not satisfy the range.
     if (experienceMin === undefined) {
-        return 100;
+        if (normalizedExperience <= experienceMax!) {
+            return 100;
+        }
+        const excessRatio =
+            (normalizedExperience - experienceMax!) /
+            Math.max(experienceMax!, 1);
+        return Number(Math.max(0, Math.min(100, 100 - excessRatio * 70)).toFixed(2));
     }
 
     // Exact fresher range
@@ -676,7 +636,7 @@ export function calculateEducationScore(
 ): number {
     // No job description
     if (!jobDescription) {
-        return 100;
+        return 0;
     }
 
     const normalizedDegree =
@@ -1106,9 +1066,103 @@ interface MatchToSave {
 
 const MATCHING_JOB_BATCH_SIZE = 250;
 
-function calculateSkillScoreFromCounts(
-    counts: SkillScoreCounts
+export interface SkillScoreRow {
+    skill_type: "REQUIRED" | "NICE_TO_HAVE";
+    requirement_group: number | null;
+    skill_id: number;
+    matched: boolean;
+}
+
+export function calculateSkillScoreFromRows(
+    rows: SkillScoreRow[],
+    extractionStatus?: "SUCCESS" | "SUCCESS_ZERO" | "UNKNOWN"
 ): number {
+    const requiredRows = rows.filter((row) => row.skill_type === "REQUIRED");
+    const niceRows = rows.filter((row) => row.skill_type === "NICE_TO_HAVE");
+
+    if (extractionStatus === "UNKNOWN") {
+        return 0;
+    }
+
+    if (
+        requiredRows.length === 0 &&
+        niceRows.length === 0 &&
+        extractionStatus === "SUCCESS_ZERO"
+    ) {
+        return 100;
+    }
+
+    if (requiredRows.length === 0 && niceRows.length === 0) {
+        return 0;
+    }
+
+    const requiredGroups = new Map<number, { total: number; matched: boolean }>();
+    let ungroupedRequired = 0;
+    let matchedUngroupedRequired = 0;
+
+    for (const row of requiredRows) {
+        if (row.requirement_group === null || row.requirement_group === undefined) {
+            ungroupedRequired++;
+            if (row.matched) {
+                matchedUngroupedRequired++;
+            }
+            continue;
+        }
+
+        const group = requiredGroups.get(row.requirement_group) || {
+            total: 0,
+            matched: false,
+        };
+        group.total++;
+        if (row.matched) {
+            group.matched = true;
+        }
+        requiredGroups.set(row.requirement_group, group);
+    }
+
+    const totalRequired =
+        ungroupedRequired + requiredGroups.size;
+    const matchedRequired =
+        matchedUngroupedRequired +
+        [...requiredGroups.values()].filter((group) => group.matched).length;
+
+    const requiredScore =
+        totalRequired === 0
+            ? 0
+            : (matchedRequired / totalRequired) * 100;
+
+    const uniqueNiceIds = new Set(niceRows.map((row) => row.skill_id));
+    const matchedNiceIds = new Set(
+        niceRows.filter((row) => row.matched).map((row) => row.skill_id)
+    );
+    const niceToHaveScore =
+        uniqueNiceIds.size === 0
+            ? 0
+            : (matchedNiceIds.size / uniqueNiceIds.size) * 100;
+
+    if (totalRequired === 0) {
+        return Number((niceToHaveScore * 0.20).toFixed(2));
+    }
+
+    return Number(
+        (requiredScore * 0.80 + niceToHaveScore * 0.20).toFixed(2)
+    );
+}
+
+export function calculateSkillScoreFromCounts(
+    counts: SkillScoreCounts,
+    extractionStatus?: "SUCCESS" | "SUCCESS_ZERO" | "UNKNOWN"
+): number {
+    if (extractionStatus === "UNKNOWN") {
+        return 0;
+    }
+    if (
+        counts.totalRequiredSkills === 0 &&
+        counts.totalNiceToHaveSkills === 0 &&
+        extractionStatus === "SUCCESS_ZERO"
+    ) {
+        return 100;
+    }
     if (
         counts.totalRequiredSkills === 0 &&
         counts.totalNiceToHaveSkills === 0
@@ -1118,13 +1172,16 @@ function calculateSkillScoreFromCounts(
 
     const requiredScore =
         counts.totalRequiredSkills === 0
-            ? 100
+            ? 0
             : (counts.matchedRequiredSkills / counts.totalRequiredSkills) * 100;
-
     const niceToHaveScore =
         counts.totalNiceToHaveSkills === 0
             ? 0
             : (counts.matchedNiceToHaveSkills / counts.totalNiceToHaveSkills) * 100;
+
+    if (counts.totalRequiredSkills === 0) {
+        return Number((niceToHaveScore * 0.20).toFixed(2));
+    }
 
     return Number(
         (requiredScore * 0.80 + niceToHaveScore * 0.20).toFixed(2)
@@ -1276,8 +1333,9 @@ async function generateAndSaveMatchBatch(
         `SELECT
             js.job_id,
             js.skill_type,
-            COUNT(*) AS total_skills,
-            COUNT(ups.skill_id) AS matched_skills
+            js.requirement_group,
+            js.skill_id,
+            (ups.skill_id IS NOT NULL) AS matched
          FROM jobs j
          INNER JOIN job_skills js
             ON js.job_id = j.id
@@ -1285,44 +1343,66 @@ async function generateAndSaveMatchBatch(
             ON ups.skill_id = js.skill_id
             AND ups.user_profile_id = $1
          WHERE j.closed_at IS NULL
-           AND js.job_id = ANY($2::int[])
-         GROUP BY js.job_id, js.skill_type`,
+           AND js.job_id = ANY($2::int[])`,
         [userProfileId, jobIds]
     );
     const skillsMs = Date.now() - skillsStartedAt;
 
-    const skillCounts = new Map<number, SkillScoreCounts>();
+    const skillRows = new Map<number, SkillScoreRow[]>();
     for (const row of skillResult.rows) {
         const jobId = Number(row.job_id);
-        const counts = skillCounts.get(jobId) || {
-            totalRequiredSkills: 0,
-            matchedRequiredSkills: 0,
-            totalNiceToHaveSkills: 0,
-            matchedNiceToHaveSkills: 0,
-        };
+        const rows = skillRows.get(jobId) || [];
+        rows.push({
+            skill_type: row.skill_type,
+            requirement_group:
+                row.requirement_group === null || row.requirement_group === undefined
+                    ? null
+                    : Number(row.requirement_group),
+            skill_id: Number(row.skill_id),
+            matched: Boolean(row.matched),
+        });
+        skillRows.set(jobId, rows);
+    }
 
-        if (row.skill_type === "REQUIRED") {
-            counts.totalRequiredSkills = Number(row.total_skills);
-            counts.matchedRequiredSkills = Number(row.matched_skills);
-        } else if (row.skill_type === "NICE_TO_HAVE") {
-            counts.totalNiceToHaveSkills = Number(row.total_skills);
-            counts.matchedNiceToHaveSkills = Number(row.matched_skills);
+    const skillStatuses = new Map<
+        number,
+        "SUCCESS" | "SUCCESS_ZERO" | "UNKNOWN"
+    >();
+    try {
+        const statusResult = await pool.query(
+            `SELECT id, skill_extraction_status
+             FROM jobs
+             WHERE id = ANY($1::int[])`,
+            [jobIds]
+        );
+        for (const row of statusResult.rows) {
+            if (
+                row.skill_extraction_status === "SUCCESS" ||
+                row.skill_extraction_status === "SUCCESS_ZERO" ||
+                row.skill_extraction_status === "UNKNOWN"
+            ) {
+                skillStatuses.set(
+                    Number(row.id),
+                    row.skill_extraction_status
+                );
+            }
         }
-
-        skillCounts.set(jobId, counts);
+    } catch (error: unknown) {
+        const message =
+            error instanceof Error ? error.message : String(error);
+        if (!message.includes("skill_extraction_status") &&
+            !message.includes("column")) {
+            throw error;
+        }
     }
 
     const scoringStartedAt = Date.now();
     const matches: MatchToSave[] = [];
 
     for (const job of jobs) {
-        const skillScore = calculateSkillScoreFromCounts(
-            skillCounts.get(Number(job.id)) || {
-                totalRequiredSkills: 0,
-                matchedRequiredSkills: 0,
-                totalNiceToHaveSkills: 0,
-                matchedNiceToHaveSkills: 0,
-            }
+        const skillScore = calculateSkillScoreFromRows(
+            skillRows.get(Number(job.id)) || [],
+            skillStatuses.get(Number(job.id))
         );
         const experienceScore = calculateExperienceScore(
             Number(profile.experience_years),

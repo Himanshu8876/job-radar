@@ -46,6 +46,22 @@ export function extractExperience(
     }
 
     /*
+     * Maximum-only experience:
+     * up to 5 years
+     * maximum 5 years
+     * 5 years maximum
+     */
+    const maximumMatch = text.match(
+        /(?:up\s+to|maximum|max(?:imum)?(?: of)?|not\s+more\s+than)\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?|y\.?\s*o\.?\s*e\.?)|(\d+(?:\.\d+)?)\s*(?:years?|yrs?|y\.?\s*o\.?\s*e\.?)\s*(?:maximum|max)/i
+    );
+
+    if (maximumMatch) {
+        return {
+            max: Number(maximumMatch[1] ?? maximumMatch[2]),
+        };
+    }
+
+    /*
      * X+ years
      * 3+ years of experience
      */
@@ -69,6 +85,20 @@ export function extractExperience(
     if (atLeastMatch) {
         return {
             min: Number(atLeastMatch[1]),
+        };
+    }
+
+    /*
+     * Minimum wording used in structured job descriptions.
+     * Minimum 3 years of relevant work experience
+     */
+    const minimumMatch = text.match(
+        /\bminimum\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?|y\.?\s*o\.?\s*e\.?)(?:\s+of\s+(?:relevant\s+)?(?:work\s+)?experience)?/i
+    );
+
+    if (minimumMatch) {
+        return {
+            min: Number(minimumMatch[1]),
         };
     }
 

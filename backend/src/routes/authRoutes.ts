@@ -12,97 +12,13 @@ import type { PoolClient } from "pg";
 import jwt = require("jsonwebtoken");
 import { authenticateToken, AuthRequest } from "../middleware/authMiddleware";
 import { sendEmail } from "../services/emailService";
+import {
+    createOtpEmailHtml,
+    createPasswordResetOtpEmailHtml,
+    createWelcomeEmailHtml,
+} from "../services/emailTemplateService";
 
 const router = Router();
-const frontendUrl = (
-    process.env.FRONTEND_URL || "https://jobraadar.netlify.app"
-).replace(/\/+$/, "");
-
-function escapeHtml(value: string): string {
-    const replacements: Record<string, string> = {
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        "\"": "&quot;",
-        "'": "&#39;",
-    };
-
-    return value.replace(/[&<>"']/g, (character) => replacements[character]);
-}
-
-function createWelcomeEmailHtml(name: string): string {
-    const safeName = escapeHtml(name || "there");
-    const exploreJobsUrl = escapeHtml(`${frontendUrl}/jobs`);
-
-    return `<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Welcome to Job Radar!</title>
-    <style type="text/css">
-        @media only screen and (max-width: 620px) {
-            .email-container { width: 100% !important; }
-            .email-content { padding: 30px 22px !important; }
-            .email-footer { padding: 18px 22px !important; }
-            .email-heading { font-size: 26px !important; }
-        }
-    </style>
-</head>
-<body style="margin:0;padding:0;background:#ffffff;color:#000000;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background:#ffffff;">
-        <tr>
-            <td align="center" style="padding:32px 12px;">
-                <table role="presentation" class="email-container" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #e5e5e5;border-radius:8px;">
-                    <tr>
-                        <td class="email-content" style="padding:42px 44px 38px;">
-                            <p style="margin:0 0 22px;color:#000000;font-size:12px;font-weight:700;letter-spacing:1.8px;line-height:1.4;">JOB RADAR</p>
-                            <h1 class="email-heading" style="margin:0 0 24px;color:#000000;font-size:30px;font-weight:700;line-height:1.2;">Welcome to Job Radar!</h1>
-                            <p style="margin:0 0 12px;color:#000000;font-size:16px;font-weight:600;line-height:1.6;">Hi ${safeName},</p>
-                            <p style="margin:0;color:#000000;font-size:16px;line-height:1.7;">Thanks for joining Job Radar! We're excited to help you find opportunities that fit your goals.</p>
-                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin:24px 0 0;">
-                                <tr>
-                                    <td style="padding:16px 18px;border:1px solid #d1d5db;border-radius:6px;background:#f9fafb;color:#000000;font-size:14px;line-height:1.6;">
-                                        <strong>Important:</strong> Complete your profile and job preferences to receive personalized daily job updates directly in your email.
-                                    </td>
-                                </tr>
-                            </table>
-                            <h2 style="margin:30px 0 14px;color:#000000;font-size:17px;font-weight:700;line-height:1.4;">Get started in three steps</h2>
-                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:collapse;">
-                                <tr>
-                                    <td width="42" valign="top" style="width:42px;padding:13px 0;border-top:1px solid #e5e5e5;color:#000000;font-size:13px;font-weight:700;line-height:1.6;">01</td>
-                                    <td valign="top" style="padding:13px 0;border-top:1px solid #e5e5e5;color:#000000;font-size:15px;line-height:1.6;">Complete your profile and job preferences.</td>
-                                </tr>
-                                <tr>
-                                    <td width="42" valign="top" style="width:42px;padding:13px 0;border-top:1px solid #e5e5e5;color:#000000;font-size:13px;font-weight:700;line-height:1.6;">02</td>
-                                    <td valign="top" style="padding:13px 0;border-top:1px solid #e5e5e5;color:#000000;font-size:15px;line-height:1.6;">Explore roles that match your goals.</td>
-                                </tr>
-                                <tr>
-                                    <td width="42" valign="top" style="width:42px;padding:13px 0;border-top:1px solid #e5e5e5;color:#000000;font-size:13px;font-weight:700;line-height:1.6;">03</td>
-                                    <td valign="top" style="padding:13px 0;border-top:1px solid #e5e5e5;border-bottom:1px solid #e5e5e5;color:#000000;font-size:15px;line-height:1.6;">Save jobs and keep track of your applications.</td>
-                                </tr>
-                            </table>
-                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:30px 0 0;">
-                                <tr>
-                                    <td align="center" bgcolor="#000000" style="background:#000000;border-radius:6px;">
-                                        <a href="${exploreJobsUrl}" style="display:inline-block;padding:14px 24px;border:1px solid #000000;border-radius:6px;background:#000000;color:#ffffff;font-size:15px;font-weight:700;line-height:1.2;text-decoration:none;">Explore Jobs</a>
-                                    </td>
-                                </tr>
-                            </table>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td class="email-footer" style="padding:18px 44px;border-top:1px solid #e5e5e5;color:#000000;font-size:13px;line-height:1.5;">
-                            Team Job Radar
-                        </td>
-                    </tr>
-                </table>
-            </td>
-        </tr>
-    </table>
-</body>
-</html>`;
-}
 
 const signupOtpLifetimeSeconds = 10 * 60;
 const signupResendCooldownSeconds = 60;
@@ -213,29 +129,6 @@ async function incrementRateLimit(
     return Number(result.rows[0].request_count);
 }
 
-function createOtpEmailHtml(otp: string): string {
-    return `<!doctype html>
-<html lang="en"><body style="margin:0;padding:32px;background:#fff;color:#000;font-family:Arial,sans-serif">
-<main style="max-width:520px;margin:auto;padding:32px;border:1px solid #e5e5e5;border-radius:8px">
-<p style="font-size:12px;font-weight:700;letter-spacing:1.5px">JOB RADAR</p>
-<h1 style="font-size:24px">Verify your email</h1>
-<p>Enter this verification code to finish creating your account:</p>
-<p style="font-size:32px;font-weight:700;letter-spacing:8px">${otp}</p>
-<p>This code expires in 10 minutes. If you did not request it, you can ignore this email.</p>
-</main></body></html>`;
-}
-
-function createPasswordResetOtpEmailHtml(otp: string): string {
-    return `<!doctype html>
-<html lang="en"><body style="margin:0;padding:32px;background:#fff;color:#000;font-family:Arial,sans-serif">
-<main style="max-width:520px;margin:auto;padding:32px;border:1px solid #e5e5e5;border-radius:8px">
-<p style="font-size:12px;font-weight:700;letter-spacing:1.5px">JOB RADAR</p>
-<h1 style="font-size:24px">Password reset verification</h1>
-<p>Enter this code to continue your password reset request:</p>
-<p style="font-size:32px;font-weight:700;letter-spacing:8px">${otp}</p>
-<p>This code expires in 10 minutes. If you did not request it, you can ignore this email.</p>
-</main></body></html>`;
-}
 
 router.post("/auth/signup", async (req: Request, res: Response) => {
     try {
