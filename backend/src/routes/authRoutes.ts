@@ -17,6 +17,13 @@ import {
     createPasswordResetOtpEmailHtml,
     createWelcomeEmailHtml,
 } from "../services/emailTemplateService";
+import {
+    canUsePasswordAuthentication,
+    getGoogleWelcomeName,
+    resolveGoogleAccountMatch,
+    shouldSendGoogleWelcomeEmail,
+    verifyGoogleIdToken,
+} from "../services/googleAuthService";
 
 const router = Router();
 
@@ -520,11 +527,28 @@ router.post("/auth/forgot-password", async (req: Request, res: Response) => {
                 };
             }
 
-            const userResult = await client.query<{ id: number }>(
-                "SELECT id FROM users WHERE LOWER(email) = $1 AND email_verified = TRUE",
+            const userResult = await client.query<{ id: number; password_hash: string | null }>(
+                `SELECT id, password_hash
+                 FROM users
+                 WHERE LOWER(email) = $1 AND email_verified = TRUE`,
                 [email]
             );
             const userId = userResult.rows[0]?.id ?? null;
+            const canResetPassword = canUsePasswordAuthentication(
+                userResult.rows[0]?.password_hash
+            );
+            if (!canResetPassword) {
+                await client.query(
+                    "DELETE FROM password_reset_otp_challenges WHERE email = $1",
+                    [email]
+                );
+                return {
+                    limited: false as const,
+                    shouldSend: false,
+                    expires_at: new Date(),
+                    last_sent_at: new Date(),
+                };
+            }
             const insertedChallenge = await client.query<{
                 expires_at: Date;
                 last_sent_at: Date;
@@ -659,6 +683,19 @@ router.post("/auth/forgot-password/resend", async (req: Request, res: Response) 
                 [email]
             );
             const challenge = challengeResult.rows[0];
+            const userResult = await client.query<{ password_hash: string | null }>(
+                `SELECT password_hash
+                 FROM users
+                 WHERE LOWER(email) = $1 AND email_verified = TRUE`,
+                [email]
+            );
+            if (!canUsePasswordAuthentication(userResult.rows[0]?.password_hash)) {
+                await client.query(
+                    "DELETE FROM password_reset_otp_challenges WHERE email = $1",
+                    [email]
+                );
+                return false;
+            }
             if (
                 !challenge
                 || challenge.resend_count >= resetOtpMaxResends
@@ -747,11 +784,14 @@ router.post("/auth/forgot-password/verify", async (req: Request, res: Response) 
                 otp_hash: string;
                 expires_at: Date;
                 attempts: number;
+                password_hash: string | null;
             }>(
-                `SELECT user_id, otp_hash, expires_at, attempts
-                 FROM password_reset_otp_challenges
-                 WHERE email = $1
-                 FOR UPDATE`,
+                `SELECT c.user_id, c.otp_hash, c.expires_at, c.attempts,
+                        u.password_hash
+                 FROM password_reset_otp_challenges c
+                 LEFT JOIN users u ON u.id = c.user_id
+                 WHERE c.email = $1
+                 FOR UPDATE OF c`,
                 [email]
             );
             const challenge = challengeResult.rows[0];
@@ -759,7 +799,19 @@ router.post("/auth/forgot-password/verify", async (req: Request, res: Response) 
                 !challenge
                 || new Date(challenge.expires_at).getTime() <= Date.now()
                 || challenge.attempts >= resetOtpMaxAttempts
+                || !canUsePasswordAuthentication(challenge.password_hash)
             ) {
+                if (
+                    challenge
+                    && (
+                        !canUsePasswordAuthentication(challenge.password_hash)
+                    )
+                ) {
+                    await client.query(
+                        "DELETE FROM password_reset_otp_challenges WHERE email = $1",
+                        [email]
+                    );
+                }
                 if (
                     challenge
                     && new Date(challenge.expires_at).getTime() <= Date.now()
@@ -865,10 +917,19 @@ router.post("/auth/reset-password", async (req: Request, res: Response) => {
             }
 
             const userId = resetResult.rows[0].user_id;
-            await client.query(
-                "UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1",
+            const updateResult = await client.query(
+                `UPDATE users
+                 SET password_hash = $2, updated_at = NOW()
+                 WHERE id = $1 AND password_hash IS NOT NULL`,
                 [userId, passwordHash]
             );
+            if (updateResult.rowCount === 0) {
+                await client.query(
+                    "DELETE FROM password_reset_tokens WHERE user_id = $1",
+                    [userId]
+                );
+                return false;
+            }
             await client.query(
                 "DELETE FROM password_reset_tokens WHERE user_id = $1",
                 [userId]
@@ -892,6 +953,172 @@ router.post("/auth/reset-password", async (req: Request, res: Response) => {
         );
         return res.status(500).json({
             message: "Unable to reset your password. Please try again.",
+        });
+    }
+});
+
+router.post("/auth/google", async (req: Request, res: Response) => {
+    try {
+        const credential = typeof req.body?.credential === "string"
+            ? req.body.credential.trim()
+            : "";
+        if (!credential) {
+            return res.status(400).json({
+                message: "Google credential is required.",
+            });
+        }
+
+        const identity = await verifyGoogleIdToken(credential);
+
+        const outcome = await withTransaction(async (client) => {
+            await client.query(
+                "SELECT pg_advisory_xact_lock(hashtext($1))",
+                [identity.googleSub]
+            );
+            await client.query(
+                "SELECT pg_advisory_xact_lock(hashtext($1))",
+                [identity.email]
+            );
+
+            const subResult = await client.query<{
+                id: number;
+                email: string;
+            }>(
+                "SELECT id, email FROM users WHERE google_sub = $1",
+                [identity.googleSub]
+            );
+            const accountStatus = resolveGoogleAccountMatch(
+                subResult.rows.length > 0,
+                false
+            );
+            if (accountStatus === "existing") {
+                return {
+                    status: "existing" as const,
+                    user: subResult.rows[0],
+                };
+            }
+
+            const emailResult = await client.query<{
+                id: number;
+                email: string;
+            }>(
+                "SELECT id, email FROM users WHERE LOWER(email) = $1",
+                [identity.email]
+            );
+            const emailAccountStatus = resolveGoogleAccountMatch(
+                false,
+                emailResult.rows.length > 0
+            );
+            if (emailAccountStatus === "linking_required") {
+                return {
+                    status: "linking_required" as const,
+                    user: emailResult.rows[0],
+                };
+            }
+
+            const insertResult = await client.query<{
+                id: number;
+                email: string;
+            }>(
+                `INSERT INTO users (
+                     email, password_hash, google_sub, email_verified
+                 )
+                 VALUES ($1, NULL, $2, TRUE)
+                 ON CONFLICT (google_sub) DO NOTHING
+                 RETURNING id, email`,
+                [identity.email, identity.googleSub]
+            );
+            if (insertResult.rows.length === 0) {
+                return {
+                    status: "google_sub_conflict" as const,
+                    user: null,
+                };
+            }
+            return {
+                status: "created" as const,
+                user: insertResult.rows[0],
+            };
+        });
+
+        if (outcome.status === "google_sub_conflict") {
+            const existingResult = await pool.query<{
+                id: number;
+                email: string;
+            }>(
+                "SELECT id, email FROM users WHERE google_sub = $1",
+                [identity.googleSub]
+            );
+            if (existingResult.rows.length === 0) {
+                throw new Error("Google account conflict could not be resolved.");
+            }
+            const token = createJwt(existingResult.rows[0]);
+            return res.status(200).json({
+                message: "Google login successful",
+                user: {
+                    ...existingResult.rows[0],
+                    name: identity.name,
+                },
+                token,
+                isNewAccount: false,
+                welcomeEmailSent: false,
+            });
+        }
+
+        if (outcome.status === "linking_required") {
+            return res.status(409).json({
+                code: "ACCOUNT_LINKING_REQUIRED",
+                message: "An account already exists for this email. Link Google Sign-In from account settings after signing in.",
+            });
+        }
+
+        const token = createJwt(outcome.user);
+        let welcomeEmailSent = false;
+        if (shouldSendGoogleWelcomeEmail(outcome.status)) {
+            try {
+                await sendEmail(
+                    outcome.user.email,
+                    "Welcome to Job Radar!",
+                    createWelcomeEmailHtml(
+                        getGoogleWelcomeName(identity.name, outcome.user.email)
+                    )
+                );
+                welcomeEmailSent = true;
+            } catch (error) {
+                console.error(
+                    "Welcome email failed after Google account creation:",
+                    error instanceof Error ? error.message : "Unknown error"
+                );
+            }
+        }
+        return res.status(200).json({
+            message: outcome.status === "created"
+                ? "Google account created successfully"
+                : "Google login successful",
+            user: {
+                ...outcome.user,
+                name: identity.name,
+            },
+            token,
+            isNewAccount: outcome.status === "created",
+            welcomeEmailSent,
+        });
+    } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        if (
+            message === "GOOGLE_CLIENT_ID is not configured."
+        ) {
+            console.error("Google authentication configuration error:", message);
+            return res.status(500).json({
+                message: "Authentication configuration error",
+            });
+        }
+
+        console.error(
+            "Google authentication failed:",
+            message || "Unknown error"
+        );
+        return res.status(401).json({
+            message: "Google authentication failed.",
         });
     }
 });
@@ -923,6 +1150,12 @@ router.post("/auth/login", async (req: Request, res: Response) => {
         }
 
         const user = result.rows[0];
+
+        if (!canUsePasswordAuthentication(user.password_hash)) {
+            return res.status(401).json({
+                message: "Invalid email or password",
+            });
+        }
 
         const passwordMatches = await bcrypt.compare(
             password,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, X } from "lucide-react";
@@ -8,6 +8,12 @@ import { useToast } from "../components/ToastProvider";
 import { useAuth } from "../context/AuthContext";
 import ResetPassword from "./ResetPassword";
 import { EMAIL_SENT_NOTICE } from "../utils/emailNotifications";
+import { GoogleLogin } from "@react-oauth/google";
+import GoogleAuthLoadingOverlay from "../components/GoogleAuthLoadingOverlay";
+import {
+  AccountLinkingRequiredError,
+  completeGoogleSignIn,
+} from "../utils/googleAuth";
 
 function Login() {
   const navigate = useNavigate();
@@ -27,6 +33,54 @@ function Login() {
   const [forgotResendCooldown, setForgotResendCooldown] = useState(60);
   const [resetToken, setResetToken] = useState("");
   const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleOverlayText, setGoogleOverlayText] = useState("Signing you in...");
+  const googleRequestInFlight = useRef(false);
+  const googleClientId = (
+    import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
+  )?.trim();
+  const googleConfigured = Boolean(googleClientId);
+  const authActionLoading = loading || googleLoading || forgotLoading;
+
+  async function handleGoogleSuccess(credential: string) {
+    if (googleRequestInFlight.current) return;
+    googleRequestInFlight.current = true;
+    try {
+      setGoogleLoading(true);
+      setGoogleOverlayText("Signing you in...");
+      await completeGoogleSignIn(
+        credential,
+        undefined,
+        () => setGoogleOverlayText("Setting up your profile..."),
+        (isNewAccount) => setGoogleOverlayText(
+          isNewAccount ? "Creating your account..." : "Signing you in..."
+        )
+      );
+      const refreshed = await refreshUser();
+      if (!refreshed) {
+        showToast("Authentication could not be confirmed. Please try again.", "error");
+        return;
+      }
+      showToast("Logged in successfully.", "success");
+      navigate("/dashboard", { replace: true });
+    } catch (error: unknown) {
+      if (error instanceof AccountLinkingRequiredError) {
+        showToast(error.message, "error");
+      } else {
+        const message =
+          axios.isAxiosError<{ message?: string }>(error)
+            ? error.response?.data?.message
+            : undefined;
+        showToast(
+          message || "Google sign-in could not be completed. Please try again.",
+          "error"
+        );
+      }
+    } finally {
+      setGoogleLoading(false);
+      googleRequestInFlight.current = false;
+    }
+  }
 
   useEffect(() => {
     if (!forgotPasswordOpen || forgotStep !== "otp") return;
@@ -71,7 +125,11 @@ function Login() {
       }
 
       localStorage.setItem("token", token);
-      await refreshUser();
+      const refreshed = await refreshUser();
+      if (!refreshed) {
+        showToast("Authentication could not be confirmed. Please try again.", "error");
+        return;
+      }
       showToast("Logged in successfully.", "success");
 
       navigate("/dashboard", { replace: true });
@@ -203,9 +261,9 @@ function Login() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-white px-4 text-black">
-      <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="mb-8">
+    <div className="flex min-h-screen items-center justify-center bg-white px-4 py-5 text-black sm:py-6">
+      <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+        <div className="mb-5">
           <h1 className="text-3xl font-bold">
             Welcome back
           </h1>
@@ -215,9 +273,9 @@ function Login() {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label htmlFor="login-email" className="mb-2 block text-sm font-medium">
+            <label htmlFor="login-email" className="mb-1.5 block text-sm font-medium">
               Email
             </label>
 
@@ -228,14 +286,15 @@ function Login() {
               onChange={(event) => {
                 setEmail(event.target.value);
               }}
+              disabled={authActionLoading}
               placeholder="you@example.com"
               required
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-black"
+              className="w-full rounded-lg border border-gray-300 px-4 py-2.5 outline-none focus:border-black"
             />
           </div>
 
           <div>
-            <div className="mb-2 flex items-center justify-between">
+            <div className="mb-1.5 flex items-center justify-between">
               <label htmlFor="login-password" className="text-sm font-medium">
                 Password
               </label>
@@ -247,6 +306,7 @@ function Login() {
                   setForgotOtp("");
                   setForgotPasswordOpen(true);
                 }}
+                disabled={authActionLoading}
                 className="text-sm text-black underline"
               >
                 Forgot password?
@@ -261,13 +321,15 @@ function Login() {
                 onChange={(event) => {
                   setPassword(event.target.value);
                 }}
+                disabled={authActionLoading}
                 placeholder="Enter your password"
                 required
-                className="w-full rounded-lg border border-gray-300 py-3 pl-4 pr-12 outline-none focus:border-black"
+                className="w-full rounded-lg border border-gray-300 py-2.5 pl-4 pr-12 outline-none focus:border-black"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((visible) => !visible)}
+                disabled={authActionLoading}
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 aria-pressed={showPassword}
                 className="absolute inset-y-0 right-0 flex items-center px-4 text-gray-600 hover:text-black"
@@ -279,12 +341,40 @@ function Login() {
 
           <button
             type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-black py-3 font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={authActionLoading}
+            className="w-full rounded-lg bg-black py-2.5 font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading ? "Logging in..." : "Login"}
           </button>
         </form>
+
+        <div className="my-4 flex items-center gap-3">
+          <div className="h-px flex-1 bg-gray-200" />
+          <span className="text-xs text-gray-500">or continue with email</span>
+          <div className="h-px flex-1 bg-gray-200" />
+        </div>
+
+        {googleConfigured ? (
+          <div className={authActionLoading ? "pointer-events-none opacity-50" : ""}>
+            <GoogleLogin
+              onSuccess={(response) => {
+                if (response.credential) {
+                  void handleGoogleSuccess(response.credential);
+                } else {
+                  showToast("Google sign-in credential was not returned.", "error");
+                }
+              }}
+              onError={() => {
+                showToast("Google sign-in was cancelled or failed.", "error");
+              }}
+              useOneTap={false}
+            />
+          </div>
+        ) : (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
+            Google sign-in is unavailable because VITE_GOOGLE_CLIENT_ID is not configured.
+          </p>
+        )}
 
         <p className="mt-6 text-center text-sm text-gray-600">
           Don't have an account?{" "}
@@ -296,6 +386,10 @@ function Login() {
           </Link>
         </p>
       </div>
+
+      {googleLoading && (
+        <GoogleAuthLoadingOverlay text={googleOverlayText} />
+      )}
 
       {forgotPasswordOpen && (
         <div
@@ -317,7 +411,7 @@ function Login() {
               type="button"
               onClick={() => setForgotPasswordOpen(false)}
               aria-label="Close forgot password dialog"
-              disabled={forgotLoading}
+              disabled={authActionLoading}
               className="absolute right-4 top-4 rounded p-1 text-gray-600 hover:text-black disabled:opacity-50"
             >
               <X aria-hidden="true" className="h-5 w-5" />
@@ -341,12 +435,12 @@ function Login() {
                     value={forgotEmail}
                     onChange={(event) => setForgotEmail(event.target.value)}
                     required
-                    disabled={forgotLoading}
+                    disabled={authActionLoading}
                     className="w-full rounded-lg border border-gray-300 px-4 py-3 outline-none focus:border-black disabled:bg-gray-100"
                   />
                   <button
                     type="submit"
-                    disabled={forgotLoading}
+                    disabled={authActionLoading}
                     className="w-full rounded-lg bg-black py-3 font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {forgotLoading ? "Continuing..." : "Continue"}
@@ -374,7 +468,7 @@ function Login() {
                       setForgotOtp(event.target.value.replace(/\D/g, "").slice(0, 6));
                     }}
                     required
-                    disabled={forgotLoading}
+                    disabled={authActionLoading}
                     className="w-full rounded-lg border border-gray-300 px-4 py-3 text-center text-2xl tracking-[0.5em] outline-none focus:border-black disabled:bg-gray-100"
                   />
                   <p className="text-sm text-gray-600" aria-live="polite">
@@ -384,7 +478,7 @@ function Login() {
                   </p>
                   <button
                     type="submit"
-                    disabled={forgotLoading || forgotOtp.length !== 6 || forgotSecondsLeft === 0}
+                    disabled={authActionLoading || forgotOtp.length !== 6 || forgotSecondsLeft === 0}
                     className="w-full rounded-lg bg-black py-3 font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {forgotLoading ? "Verifying..." : "Verify code"}
@@ -393,7 +487,7 @@ function Login() {
                 <button
                   type="button"
                   onClick={() => void resendForgotOtp()}
-                  disabled={forgotLoading || forgotResendCooldown > 0}
+                  disabled={authActionLoading || forgotResendCooldown > 0}
                   className="mt-4 w-full text-sm font-medium text-black underline disabled:cursor-not-allowed disabled:text-gray-500"
                 >
                   {forgotResendCooldown > 0

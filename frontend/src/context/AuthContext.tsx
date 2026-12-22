@@ -15,7 +15,7 @@ interface User {
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  refreshUser: () => Promise<void>;
+  refreshUser: () => Promise<boolean>;
   logout: () => void;
 }
 
@@ -31,17 +31,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!token) {
       setUser(null);
       setLoading(false);
-      return;
+      return false;
     }
 
     try {
       setLoading(true);
       const response = await api.get("/auth/me");
       setUser(response.data.user);
+      return true;
     } catch (error) {
       console.error("Failed to load authenticated user:", error);
       localStorage.removeItem("token");
       setUser(null);
+      return false;
     } finally {
       setLoading(false);
     }

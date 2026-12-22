@@ -283,7 +283,9 @@ ALTER TABLE public.user_profiles ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTIT
 CREATE TABLE public.users (
     id bigint NOT NULL,
     email character varying(255) NOT NULL,
-    password_hash text NOT NULL,
+    password_hash text,
+    google_sub character varying(255),
+    email_verified boolean DEFAULT true NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
@@ -437,6 +439,23 @@ ALTER TABLE ONLY public.user_profiles
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_email_key UNIQUE (email);
+
+
+--
+-- Name: users users_google_sub_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_google_sub_key UNIQUE (google_sub);
+
+
+--
+-- Name: users users_auth_method_check; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_auth_method_check
+    CHECK (((password_hash IS NOT NULL) OR (google_sub IS NOT NULL)));
 
 
 --
