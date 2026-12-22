@@ -14,7 +14,7 @@ export default function PasswordRequirements({
   password: string;
 }) {
   return (
-    <ul className="mt-3 grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-2" aria-label="Password requirements">
+    <ul className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1 text-xs" aria-label="Password requirements">
       {requirements.map(({ label, test }) => {
         const satisfied = test(password);
         const Icon = satisfied ? Check : Circle;
@@ -23,7 +23,7 @@ export default function PasswordRequirements({
             key={label}
             className={`flex items-center gap-2 ${satisfied ? "text-green-700" : "text-gray-600"}`}
           >
-            <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             {label}
           </li>
         );
