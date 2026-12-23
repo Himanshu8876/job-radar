@@ -7,6 +7,22 @@ const ai = new GoogleGenAI({
     apiKey: process.env.GEMINI_API_KEY,
 });
 
+function isTransientGeminiError(error: any): boolean {
+    const status = error?.status ?? error?.statusCode;
+    const code = error?.code;
+
+    return (
+        status === 408 ||
+        status === 429 ||
+        status === 503 ||
+        status === 504 ||
+        code === "ECONNRESET" ||
+        code === "ETIMEDOUT" ||
+        code === "UND_ERR_CONNECT_TIMEOUT" ||
+        code === "UND_ERR_SOCKET"
+    );
+}
+
 export async function extractResumeData(resumeUrl: string) {
     const prompt = `
 You are a precise resume-parsing system. Extract structured data from the resume PDF provided. Do not use any outside knowledge about the person, company, or role — use ONLY what is written in the document.
@@ -160,20 +176,44 @@ async function generateWithRetry(
     request: any,
     maxRetries = 3
 ) {
+    if (!process.env.GEMINI_API_KEY) {
+        throw new Error(
+            "GEMINI_API_KEY is not configured. Add it to backend/.env."
+        );
+    }
+
+    let fallbackModelUsed = false;
+
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
             return await ai.models.generateContent(request);
         } catch (error: any) {
-            const status = error?.status;
+            const status = error?.status ?? error?.statusCode;
 
-            if (status !== 503 || attempt === maxRetries) {
+            if (
+                (status === 503 || status === 429) &&
+                request.model === "gemini-3.6-flash" &&
+                !fallbackModelUsed
+            ) {
+                fallbackModelUsed = true;
+                request.model = "gemini-3.5-flash-lite";
+                console.log(
+                    "Gemini 3.6 Flash is busy. Falling back to Gemini 3.5 Flash Lite..."
+                );
+                continue;
+            }
+
+            if (
+                !isTransientGeminiError(error) ||
+                attempt === maxRetries
+            ) {
                 throw error;
             }
 
             const delay = Math.pow(2, attempt) * 1000;
 
             console.log(
-                `Gemini temporarily unavailable. Retrying in ${delay}ms...`
+                `Gemini temporarily unavailable or network reset. Retrying in ${delay}ms...`
             );
 
             await new Promise((resolve) =>
