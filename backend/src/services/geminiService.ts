@@ -1,6 +1,5 @@
 import {
     GoogleGenAI,
-    createPartFromUri,
 } from "@google/genai";
 
 const ai = new GoogleGenAI({
@@ -24,6 +23,22 @@ function isTransientGeminiError(error: any): boolean {
 }
 
 export async function extractResumeData(resumeUrl: string) {
+    const pdfResponse = await fetch(resumeUrl, {
+        signal: AbortSignal.timeout(30_000),
+    });
+
+    if (!pdfResponse.ok) {
+        throw new Error(
+            `Could not download the resume PDF (${pdfResponse.status})`
+        );
+    }
+
+    const pdfBuffer = Buffer.from(await pdfResponse.arrayBuffer());
+
+    if (pdfBuffer.length === 0) {
+        throw new Error("The resume PDF is empty");
+    }
+
     const prompt = `
 You are a precise resume-parsing system. Extract structured data from the resume PDF provided. Do not use any outside knowledge about the person, company, or role — use ONLY what is written in the document.
 
@@ -72,14 +87,16 @@ OUTPUT
 `;
 
     const response = await generateWithRetry({
-        model: "gemini-3.5-flash-lite",
+        model: process.env.GEMINI_PRIMARY_MODEL || "gemini-2.5-flash-lite",
        contents: [
-    createPartFromUri(
-        resumeUrl,
-        "application/pdf"
-    ),
-    prompt,
-],
+            {
+                inlineData: {
+                    data: pdfBuffer.toString("base64"),
+                    mimeType: "application/pdf",
+                },
+            },
+            { text: prompt },
+        ],
         config: {
             responseMimeType: "application/json",
             responseSchema: {
@@ -189,16 +206,22 @@ async function generateWithRetry(
             return await ai.models.generateContent(request);
         } catch (error: any) {
             const status = error?.status ?? error?.statusCode;
+            const message = String(error?.message || "").toLowerCase();
+            const unavailableModel =
+                status === 404 ||
+                message.includes("model") &&
+                (message.includes("not found") || message.includes("not available"));
 
             if (
-                (status === 503 || status === 429) &&
-                request.model === "gemini-3.5-flash-lite" &&
+                ((status === 503 || status === 429 || unavailableModel) &&
                 !fallbackModelUsed
-            ) {
+            )) {
                 fallbackModelUsed = true;
-                request.model = "gemini-3.6-flash";
+                request.model =
+                    process.env.GEMINI_FALLBACK_MODEL ||
+                    "gemini-2.5-flash";
                 console.log(
-                    "Gemini 3.5 Flash Lite is busy. Trying Gemini 3.6 Flash..."
+                    `Gemini is unavailable on ${process.env.GEMINI_PRIMARY_MODEL || "gemini-2.5-flash-lite"}. Trying ${request.model}...`
                 );
                 continue;
             }

@@ -93,8 +93,7 @@ function Profile() {
     const [resumeFile, setResumeFile] = useState<File | null>(null);
     const [resumeUploading, setResumeUploading] = useState(false);
     const [resumeExtracting, setResumeExtracting] = useState(false);
-    const [resumeExtractStatus, setResumeExtractStatus] =
-      useState("Extracting information from your resume...");
+    const [resumeElapsedSeconds, setResumeElapsedSeconds] = useState(0);
     const [extractedResume, setExtractedResume] =
       useState<ExtractedResume | null>(null);
   const [resumeReview, setResumeReview] =
@@ -230,9 +229,14 @@ function Profile() {
   async function handleResumeExtract() {
     if (!user) return;
 
+    let elapsedTimer: number | undefined;
+
     try {
       setResumeExtracting(true);
-      setResumeExtractStatus("Starting AI resume analysis...");
+      setResumeElapsedSeconds(0);
+      elapsedTimer = window.setInterval(() => {
+        setResumeElapsedSeconds((current) => current + 1);
+      }, 1000);
 
       const startResponse = await api.post("/resumes/extract");
       const jobId = startResponse.data.jobId;
@@ -259,12 +263,6 @@ function Profile() {
           );
         }
 
-        const elapsedSeconds = Math.floor(
-          (Date.now() - startedAt) / 1000
-        );
-        setResumeExtractStatus(
-          `Analyzing your resume... ${elapsedSeconds}s elapsed`
-        );
       }
 
       if (!data) {
@@ -313,6 +311,9 @@ function Profile() {
         "error"
       );
     } finally {
+      if (elapsedTimer !== undefined) {
+        window.clearInterval(elapsedTimer);
+      }
       setResumeExtracting(false);
     }
   }
@@ -733,6 +734,58 @@ function Profile() {
 
   return (
     <div className="flex flex-col">
+      {resumeExtracting && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed right-4 top-4 z-[70] w-[calc(100%-2rem)] max-w-sm overflow-hidden rounded-2xl border border-blue-200 bg-white p-4 shadow-2xl shadow-blue-950/15 sm:right-6 sm:top-6"
+        >
+          <div className="flex items-start gap-3">
+            <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+              <span className="absolute inset-0 animate-ping rounded-full bg-blue-100" />
+              <span className="relative flex h-10 w-10 items-center justify-center rounded-full bg-blue-700 text-white">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-blue-200 border-t-white" />
+              </span>
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-bold text-slate-950">
+                  {resumeElapsedSeconds < 3
+                    ? "Preparing your resume"
+                    : resumeElapsedSeconds < 6
+                      ? "Reading your profile"
+                      : "Building your profile"}
+                </p>
+                <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold tabular-nums text-blue-700">
+                  {resumeElapsedSeconds}s
+                </span>
+              </div>
+
+              <p className="mt-1 text-xs leading-5 text-slate-500">
+                {resumeElapsedSeconds < 3
+                  ? "Securely sending the PDF to AI."
+                  : resumeElapsedSeconds < 6
+                    ? "3s — extracting skills and experience."
+                    : "6s — organizing details for your review."}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-blue-600 to-indigo-500 transition-all duration-1000"
+              style={{
+                width: `${Math.min(
+                  92,
+                  12 + resumeElapsedSeconds * 4
+                )}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* HEADER */}
 
       <div className="mb-8">
@@ -946,15 +999,6 @@ function Profile() {
             </div>
           )}
 
-          {resumeExtracting && (
-            <div className="mt-4 flex items-center justify-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-5 py-4 text-sm font-semibold text-blue-800">
-              <span
-                aria-hidden="true"
-                className="h-4 w-4 animate-spin rounded-full border-2 border-blue-200 border-t-blue-700"
-              />
-              {resumeExtractStatus}
-            </div>
-          )}
           </div>
 
           {!profile.resume_url && !resumeFile && (
