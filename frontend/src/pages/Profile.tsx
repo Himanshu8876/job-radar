@@ -93,6 +93,8 @@ function Profile() {
     const [resumeFile, setResumeFile] = useState<File | null>(null);
     const [resumeUploading, setResumeUploading] = useState(false);
     const [resumeExtracting, setResumeExtracting] = useState(false);
+    const [resumeExtractStatus, setResumeExtractStatus] =
+      useState("Extracting information from your resume...");
     const [extractedResume, setExtractedResume] =
       useState<ExtractedResume | null>(null);
   const [resumeReview, setResumeReview] =
@@ -230,10 +232,46 @@ function Profile() {
 
     try {
       setResumeExtracting(true);
+      setResumeExtractStatus("Starting AI resume analysis...");
 
-      const response = await api.get("/resumes/extract");
+      const startResponse = await api.post("/resumes/extract");
+      const jobId = startResponse.data.jobId;
+      const startedAt = Date.now();
+      let data: ExtractedResume | null = null;
 
-      const data: ExtractedResume = response.data.data;
+      while (Date.now() - startedAt < 10 * 60 * 1000) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+
+        const statusResponse = await api.get(
+          `/resumes/extract/status/${jobId}`
+        );
+        const status = statusResponse.data.status;
+
+        if (status === "completed") {
+          data = statusResponse.data.data as ExtractedResume;
+          break;
+        }
+
+        if (status === "failed") {
+          throw new Error(
+            statusResponse.data.error ||
+              "AI resume extraction failed"
+          );
+        }
+
+        const elapsedSeconds = Math.floor(
+          (Date.now() - startedAt) / 1000
+        );
+        setResumeExtractStatus(
+          `Analyzing your resume... ${elapsedSeconds}s elapsed`
+        );
+      }
+
+      if (!data) {
+        throw new Error(
+          "Resume analysis is taking longer than expected. Please try again."
+        );
+      }
 
       setExtractedResume(data);
       setResumeReview({
@@ -914,7 +952,7 @@ function Profile() {
                 aria-hidden="true"
                 className="h-4 w-4 animate-spin rounded-full border-2 border-blue-200 border-t-blue-700"
               />
-              Extracting information from your resume...
+              {resumeExtractStatus}
             </div>
           )}
           </div>

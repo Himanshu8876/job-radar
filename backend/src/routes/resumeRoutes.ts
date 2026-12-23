@@ -1,5 +1,6 @@
 import express = require("express");
 const multer: any = require("multer");
+import { randomUUID } from "crypto";
 
 import cloudinary from "../config/cloudinary";
 import pool from "../config/db";
@@ -11,6 +12,25 @@ import {
 } from "../middleware/authMiddleware";
 
 const router = express.Router();
+
+type ResumeExtractionJob = {
+    status: "processing" | "completed" | "failed";
+    userId: number;
+    data?: any;
+    error?: string;
+    startedAt: number;
+};
+
+const resumeExtractionJobs = new Map<string, ResumeExtractionJob>();
+
+setInterval(() => {
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    for (const [jobId, job] of resumeExtractionJobs) {
+        if (job.startedAt < cutoff) {
+            resumeExtractionJobs.delete(jobId);
+        }
+    }
+}, 5 * 60 * 1000).unref();
 
 interface UploadedResume {
     buffer: Buffer;
@@ -229,6 +249,128 @@ router.get(
                         : String(error),
             });
         }
+    }
+);
+
+router.post(
+    "/extract",
+    authenticateToken,
+    async (req: AuthRequest, res) => {
+        if (!req.user) {
+            return res.status(401).json({
+                message: "Authentication required",
+            });
+        }
+
+        try {
+            const result = await pool.query(
+                `
+                SELECT resume_url
+                FROM user_profiles
+                WHERE id = $1
+                `,
+                [req.user.userId]
+            );
+
+            if (result.rowCount === 0) {
+                return res.status(404).json({
+                    message: "User profile not found",
+                });
+            }
+
+            const resumeUrl = result.rows[0].resume_url;
+
+            if (!resumeUrl) {
+                return res.status(404).json({
+                    message: "No resume uploaded",
+                });
+            }
+
+            const jobId = randomUUID();
+            resumeExtractionJobs.set(jobId, {
+                status: "processing",
+                userId: req.user.userId,
+                startedAt: Date.now(),
+            });
+
+            void (async () => {
+                try {
+                    const extractedData =
+                        await extractResumeData(resumeUrl);
+                    const job = resumeExtractionJobs.get(jobId);
+                    if (job) {
+                        job.status = "completed";
+                        job.data = extractedData;
+                    }
+                } catch (error) {
+                    const job = resumeExtractionJobs.get(jobId);
+                    if (job) {
+                        job.status = "failed";
+                        job.error =
+                            error instanceof Error
+                                ? error.message
+                                : "Resume extraction failed";
+                    }
+                }
+            })();
+
+            return res.status(202).json({
+                message: "Resume extraction started",
+                jobId,
+            });
+        } catch (error) {
+            console.error("Could not start resume extraction:", error);
+            return res.status(500).json({
+                message: "Failed to start resume extraction",
+            });
+        }
+    }
+);
+
+router.get(
+    "/extract/status/:jobId",
+    authenticateToken,
+    (req: AuthRequest, res) => {
+        if (!req.user) {
+            return res.status(401).json({
+                message: "Authentication required",
+            });
+        }
+
+        const jobId = Array.isArray(req.params.jobId)
+            ? req.params.jobId[0]
+            : req.params.jobId;
+        const job = resumeExtractionJobs.get(jobId);
+
+        if (!job) {
+            return res.status(404).json({
+                message: "Extraction job not found",
+            });
+        }
+
+        if (job.userId !== req.user.userId) {
+            return res.status(403).json({
+                message: "You cannot access this extraction job",
+            });
+        }
+
+        if (job.status === "completed") {
+            return res.status(200).json({
+                status: "completed",
+                data: job.data,
+            });
+        }
+
+        if (job.status === "failed") {
+            return res.status(200).json({
+                status: "failed",
+                error: job.error,
+            });
+        }
+
+        return res.status(200).json({
+            status: "processing",
+        });
     }
 );
 

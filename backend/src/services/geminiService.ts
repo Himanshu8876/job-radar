@@ -72,7 +72,7 @@ OUTPUT
 `;
 
     const response = await generateWithRetry({
-        model: "gemini-3.6-flash",
+        model: "gemini-3.5-flash-lite",
        contents: [
     createPartFromUri(
         resumeUrl,
@@ -192,13 +192,13 @@ async function generateWithRetry(
 
             if (
                 (status === 503 || status === 429) &&
-                request.model === "gemini-3.6-flash" &&
+                request.model === "gemini-3.5-flash-lite" &&
                 !fallbackModelUsed
             ) {
                 fallbackModelUsed = true;
-                request.model = "gemini-3.5-flash-lite";
+                request.model = "gemini-3.6-flash";
                 console.log(
-                    "Gemini 3.6 Flash is busy. Falling back to Gemini 3.5 Flash Lite..."
+                    "Gemini 3.5 Flash Lite is busy. Trying Gemini 3.6 Flash..."
                 );
                 continue;
             }
