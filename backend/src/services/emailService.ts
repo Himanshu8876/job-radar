@@ -1,5 +1,4 @@
 import { google } from "googleapis";
-import { Resend } from "resend";
 
 type GmailErrorDetails = {
     code?: unknown;
@@ -103,34 +102,11 @@ async function sendWithGmail(
             userId: "me",
             requestBody: { raw },
         });
-    } catch (error) {
-        throw new Error(safeGmailErrorMessage(error));
-    }
+    }  catch (error) {
+    const message = safeGmailErrorMessage(error);
+    console.error("[Gmail] Delivery failed:", message);
+    throw new Error(message);
 }
-
-async function sendWithResend(
-    to: string,
-    subject: string,
-    html: string
-) {
-    const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) {
-        throw new Error("Resend email delivery is not configured.");
-    }
-
-    const resend = new Resend(apiKey);
-    const result = await resend.emails.send({
-        from: "Job Radar <onboarding@resend.dev>",
-        to,
-        subject,
-        html,
-    });
-
-    if (result.error) {
-        throw new Error("Resend email delivery failed.");
-    }
-
-    return result;
 }
 
 export async function sendEmail(
@@ -138,33 +114,11 @@ export async function sendEmail(
     subject: string,
     html: string
 ) {
-    const provider = process.env.EMAIL_PROVIDER?.toLowerCase();
-
-    if (provider && provider !== "gmail" && provider !== "resend") {
-        throw new Error("EMAIL_PROVIDER must be gmail or resend.");
+    if (!hasGmailConfiguration()) {
+        throw new Error(
+            "Gmail email delivery is not configured. Check Gmail environment variables."
+        );
     }
 
-    const useGmail = provider === "gmail"
-        || (provider !== "resend" && hasGmailConfiguration());
-
-    if (!useGmail || !hasGmailConfiguration()) {
-        return sendWithResend(to, subject, html);
-    }
-
-    try {
-        return await sendWithGmail(to, subject, html);
-    } catch (error) {
-        if (!process.env.RESEND_API_KEY) {
-            throw error;
-        }
-
-        console.warn("Gmail delivery failed; attempting Resend fallback.");
-        try {
-            return await sendWithResend(to, subject, html);
-        } catch {
-            throw new Error(
-                "Email delivery failed through Gmail and Resend."
-            );
-        }
-    }
+    return sendWithGmail(to, subject, html);
 }

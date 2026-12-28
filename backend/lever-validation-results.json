@@ -1,0 +1,338 @@
+[
+  {
+    "name": "Paytm Payments Services",
+    "identifier": "paytmpayments",
+    "totalJobs": 1191,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Brillio",
+    "identifier": "brillio-2",
+    "totalJobs": 194,
+    "indiaJobs": 148,
+    "isComplete": true,
+    "eligible": true
+  },
+  {
+    "name": "Paytm",
+    "identifier": "paytm",
+    "totalJobs": 187,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Westernacher Consulting",
+    "identifier": "westernacher",
+    "totalJobs": 0,
+    "indiaJobs": 0,
+    "isComplete": false,
+    "eligible": false
+  },
+  {
+    "name": "cargo-partner",
+    "identifier": "cargo-partner",
+    "totalJobs": 80,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Extreme Networks",
+    "identifier": "extremenetworks",
+    "totalJobs": 68,
+    "indiaJobs": 7,
+    "isComplete": true,
+    "eligible": true
+  },
+  {
+    "name": "Beghou Consulting",
+    "identifier": "beghouconsulting",
+    "totalJobs": 59,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Weekday",
+    "identifier": "weekdayworks",
+    "totalJobs": 60,
+    "indiaJobs": 16,
+    "isComplete": true,
+    "eligible": true
+  },
+  {
+    "name": "Omni Design Technologies",
+    "identifier": "omnidesigntech",
+    "totalJobs": 56,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "TTEC Digital",
+    "identifier": "ttecdigital",
+    "totalJobs": 49,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Keyloop",
+    "identifier": "keyloop",
+    "totalJobs": 0,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Lionbridge",
+    "identifier": "lionbridge",
+    "totalJobs": 0,
+    "indiaJobs": 0,
+    "isComplete": false,
+    "eligible": false
+  },
+  {
+    "name": "Dozee",
+    "identifier": "dozee",
+    "totalJobs": 39,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Warner Music Group",
+    "identifier": "wmg",
+    "totalJobs": 34,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Everseen",
+    "identifier": "everseen",
+    "totalJobs": 0,
+    "indiaJobs": 0,
+    "isComplete": false,
+    "eligible": false
+  },
+  {
+    "name": "Mactores",
+    "identifier": "mactores",
+    "totalJobs": 27,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Egen",
+    "identifier": "egen",
+    "totalJobs": 22,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Endpoint Clinical",
+    "identifier": "endpointclinical",
+    "totalJobs": 23,
+    "indiaJobs": 14,
+    "isComplete": true,
+    "eligible": true
+  },
+  {
+    "name": "Netomi",
+    "identifier": "netomi",
+    "totalJobs": 19,
+    "indiaJobs": 4,
+    "isComplete": true,
+    "eligible": true
+  },
+  {
+    "name": "Universal Electronics Inc.",
+    "identifier": "uei",
+    "totalJobs": 15,
+    "indiaJobs": 7,
+    "isComplete": true,
+    "eligible": true
+  },
+  {
+    "name": "Cyderes",
+    "identifier": "cyderes",
+    "totalJobs": 12,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Safe Security",
+    "identifier": "safe",
+    "totalJobs": 16,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Resilinc",
+    "identifier": "resilinc",
+    "totalJobs": 14,
+    "indiaJobs": 8,
+    "isComplete": true,
+    "eligible": true
+  },
+  {
+    "name": "Z1 Tech",
+    "identifier": "z1tech",
+    "totalJobs": 14,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Omnidian",
+    "identifier": "omnidian",
+    "totalJobs": 14,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Cprime",
+    "identifier": "cprime",
+    "totalJobs": 10,
+    "indiaJobs": 7,
+    "isComplete": true,
+    "eligible": true
+  },
+  {
+    "name": "GALE",
+    "identifier": "galepartners",
+    "totalJobs": 11,
+    "indiaJobs": 11,
+    "isComplete": true,
+    "eligible": true
+  },
+  {
+    "name": "Gushwork",
+    "identifier": "gushwork",
+    "totalJobs": 10,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Fam",
+    "identifier": "fampay",
+    "totalJobs": 9,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "PeopleGrove",
+    "identifier": "peoplegrove",
+    "totalJobs": 9,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Tala",
+    "identifier": "tala",
+    "totalJobs": 8,
+    "indiaJobs": 4,
+    "isComplete": true,
+    "eligible": true
+  },
+  {
+    "name": "Vendavo",
+    "identifier": "vendavo",
+    "totalJobs": 8,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Cyara",
+    "identifier": "cyara",
+    "totalJobs": 7,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Kenko AI",
+    "identifier": "kenko",
+    "totalJobs": 5,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "OutcomesAI",
+    "identifier": "outcomesai",
+    "totalJobs": 1,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Portcast",
+    "identifier": "portcast",
+    "totalJobs": 4,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Turvo",
+    "identifier": "turvo",
+    "totalJobs": 5,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Cambium Networks",
+    "identifier": "cambiumnetworks",
+    "totalJobs": 3,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "Energy Recovery",
+    "identifier": "energyrecovery",
+    "totalJobs": 4,
+    "indiaJobs": 3,
+    "isComplete": true,
+    "eligible": true
+  },
+  {
+    "name": "Findem",
+    "identifier": "findem",
+    "totalJobs": 4,
+    "indiaJobs": 1,
+    "isComplete": true,
+    "eligible": true
+  },
+  {
+    "name": "Propel Software Solutions",
+    "identifier": "propelsoftware",
+    "totalJobs": 3,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  },
+  {
+    "name": "DexCare",
+    "identifier": "dexcarehealth",
+    "totalJobs": 1,
+    "indiaJobs": 0,
+    "isComplete": true,
+    "eligible": false
+  }
+]
